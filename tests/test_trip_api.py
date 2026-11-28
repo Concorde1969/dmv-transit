@@ -275,6 +275,15 @@ def test_typed_or_linked_names_are_not_kept(client):
     assert _rows(client)[0]["dest_place"] is None
 
 
+def test_a_trip_checked_again_is_planned_but_not_logged_as_a_search(client):
+    r = _trip(client, refresh=True)
+    assert r.status_code == 200 and r.json()["options"][0]["id"] == "x"
+    assert _rows(client) == []
+    ok = client.post("/api/events", json={"event": "trip_refreshed",
+                                          "detail": {"reason": "moved", "kept": True}})
+    assert ok.json()["ok"]
+
+
 def test_refused_searches_are_logged_too(client):
     _trip(client, to={"lat": 39.78, "lon": -89.65, "label": "Springfield"})
     assert _rows(client)[0]["outcome"] == "outside_region"

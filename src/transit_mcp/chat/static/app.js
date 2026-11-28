@@ -887,6 +887,7 @@ async function planTrip() {
   }
   if (card !== block) return;
   state.plan = data; state.selected = data.options?.length ? 0 : null; state.view = "list";
+  state.note = null; lastPlanned = nowS();
   state.searchId = data.search_id || null;
   block.plan = data;
   pin(block);   // the options just arrived: bring the card into view
@@ -907,17 +908,21 @@ function render() {
   }
   updatePeek();
   if (state.view === "detail" && state.selected != null) return renderDetail(plan.options[state.selected]);
-  const n = plan.options.length;
+  const shown = plan.options.map((opt, i) => [opt, i]).filter(([opt]) => !departed(opt));
+  const n = shown.length;
   const liveNote = plan.live_available === false ? " Live times are paused; showing the timetable." : "";
-  results.innerHTML = `<div class="status-line">${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}. Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
+  results.innerHTML = (state.note ? `<div class="notice">${esc(state.note)}</div>` : "")
+    + `<div class="status-line">${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}. Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
     + saveButton()
-    + plan.options.map((opt, i) => optionCard(opt, i)).join("");
+    + shown.map(([opt, i]) => optionCard(opt, i)).join("");
   $("savePlace")?.addEventListener("click", () => {
     const t = state.to;
     window.dmvAccount?.savePlace({ name: t.label, lat: t.lat, lon: t.lon, address: t.address || t.label, kind: t.kind });
   });
   results.querySelectorAll(".option").forEach((el) => el.addEventListener("click", () => {
     const i = +el.dataset.i;
+    state.note = null;
+    if (departed(state.plan.options[i])) { render(); return; }   // it just left
     if (state.selected === i) {
       state.view = "detail"; render();
       track("details_opened", { search_id: state.searchId, option_index: i });
@@ -1087,8 +1092,10 @@ function renderDetail(opt) {
 // ------------------------------------------------------------------ live updates
 function tick() {
   if (!state.plan?.options?.length || !results) return;
-  results.querySelectorAll(".count[data-leave]").forEach((el, i) => {
-    const opt = state.plan.options[i];
+  if (state.view === "list" && state.plan.options.some((o, i) => departed(o)
+      && results.querySelector(`.option[data-i="${i}"]`))) return render();
+  results.querySelectorAll(".count[data-leave]").forEach((el) => {
+    const opt = state.plan.options[+el.closest(".option")?.dataset.i];
     if (!opt) return;
     const c = countdown(opt);
     el.className = `count ${c.cls}`;
@@ -1097,9 +1104,14 @@ function tick() {
   });
 }
 
+let lastLive = 0;
 async function refreshLive() {
   const opt = state.plan?.options?.[state.selected];
   if (!opt || document.hidden) return;
+  // Every 30 s, and on coming back to the page, but never more than every 10 s (switching
+  // apps back and forth shouldn't use up the rider's allowance).
+  if (performance.now() - lastLive < 10000) return;
+  lastLive = performance.now();
   const legs = rides(opt);
   if (!legs.length) return;                 // walking: nothing to update
   try {
@@ -1125,13 +1137,91 @@ async function refreshLive() {
 
 function startLive() {
   stopLive();
-  liveTimer = { tick: setInterval(tick, 1000), live: setInterval(refreshLive, 30000) };
+  liveTimer = { tick: setInterval(tick, 1000), live: setInterval(refreshLive, 30000),
+    check: setInterval(checkTrip, 15000) };
 }
 function stopLive() {
-  if (liveTimer) { clearInterval(liveTimer.tick); clearInterval(liveTimer.live); liveTimer = null; }
+  if (liveTimer) { clearInterval(liveTimer.tick); clearInterval(liveTimer.live); clearInterval(liveTimer.check); liveTimer = null; }
 }
 function restartLive() { startLive(); }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); refreshLive(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); refreshLive(); checkTrip(); } });
+
+// ------------------------------------------------------------------ keeping a trip current
+// Trips on screen are checked again from the same start and destination when they go
+// stale: the chosen trip has left, (almost) every option has, the rider comes back after
+// a while, or, starting from "My location", the rider has moved. If the chosen trip is
+// still on offer it stays chosen (only its times change); if not, the list says so.
+// Nothing is re-planned while following a trip step by step: the rider may be on board.
+const MOVED_M = 200, STALE_S = 5 * 60, MIN_GAP_S = 45, WHERE_EVERY_S = 60;
+let lastPlanned = 0, lastWhere = 0, replanning = false;
+
+function departed(opt) {
+  return Boolean(opt) && !opt.walk_only && nowS() > (opt.depart_at ?? opt.leave_at) + 30;
+}
+
+function metersBetween(a, b) {
+  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r);
+  return Math.hypot(x, (b.lat - a.lat) * r) * 6371000;
+}
+
+async function checkTrip() {
+  const plan = state.plan;
+  if (!plan || !block || journey.on || document.hidden || replanning) return;
+  const since = nowS() - lastPlanned;
+  if (since < MIN_GAP_S) return;
+  const opts = plan.options || [];
+  const chosen = opts[state.selected];
+  const left = opts.filter((o) => !departed(o)).length;
+  if (departed(chosen)) return replan("departed");
+  if (left < opts.length && left <= 1) return replan("few_left");   // some have left
+  if (since >= STALE_S) return replan("stale");
+  if (!block.ends.from && plan.origin && nowS() - lastWhere >= WHERE_EVERY_S) {
+    lastWhere = nowS();
+    const me = await locate().catch(() => null);
+    if (me && state.plan === plan && metersBetween(me, plan.origin) > MOVED_M) return replan("moved", me);
+  }
+}
+
+async function replan(reason, here = null) {
+  const card = block, plan = state.plan;
+  if (!card || replanning) return;
+  replanning = true;
+  lastPlanned = nowS();
+  const was = plan.options?.[state.selected];
+  try {
+    const from = card.ends.from || here || await locate();
+    const r = await fetch("/api/trip", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: card.ends.to, refresh: true }),
+    });
+    if (!r.ok) return;                                  // keep what's on screen
+    const data = await r.json();
+    if (card !== block || state.plan !== plan) return;  // the rider searched again meanwhile
+    const keep = was ? (data.options || []).findIndex((o) => o.id === was.id) : -1;
+    state.plan = data; card.plan = data;
+    state.searchId = data.search_id || state.searchId;
+    if (keep >= 0) {
+      state.selected = keep;                            // same trip: new times only
+    } else {
+      state.selected = data.options?.length ? 0 : null;
+      if (was && state.view === "detail") state.view = "list";
+      if (was && departed(was)) {
+        const first = rides(was)[0];
+        state.note = first ? `Your ${clock(first.board.expected)} ${routeLabel(first)} has left. Here are the next ways to go.`
+          : "That trip has left. Here are the next ways to go.";
+      } else if (was && !was.walk_only) {
+        state.note = "Your trip changed with where you are now. Here are the ways to go from here.";
+      }
+    }
+    track("trip_refreshed", { search_id: state.searchId, detail: { reason, kept: keep >= 0 } });
+    render();
+    drawPlan(reason === "moved");
+    restartLive();
+    loadWalks(state.plan.options?.[state.selected]);
+    if (keep < 0) announce(state.note || "Trip options updated.");
+  } catch (_) { /* offline or location off: keep what's on screen */ }
+  finally { replanning = false; }
+}
 
 $("aboutLink").addEventListener("click", (e) => { e.preventDefault(); window.dmvChat?.about(); });
 

@@ -67,6 +67,9 @@ class Place(BaseModel):
 class TripRequestBody(BaseModel):
     from_: Place = Field(alias="from")
     to: Place
+    # The page checking a trip already on screen again (it went stale or the rider moved):
+    # planned the same way, but not counted as a new search in the log.
+    refresh: bool = False
 
 
 class LiveRide(BaseModel):
@@ -170,6 +173,9 @@ class TripService:
         self.places = PlaceSearch.from_settings(settings, http=self.http)
         self.places_paused_until = 0.0   # after Places fails, use the geocoder a while
         self.trip_limiter = RateLimiter(settings.trip_rate_per_minute, settings.trip_rate_per_day)
+        # The page re-checking a trip on screen (at most every 45 s): its own allowance, so
+        # it never uses up the rider's searches (or is refused because of them).
+        self.refresh_limiter = RateLimiter(4, 300)
         self.geo_limiter = RateLimiter(40, 1000)
         self.event_limiter = RateLimiter(60, 3000)
         self.realtime = build_realtime(settings, self.agencies, self.http)
@@ -323,7 +329,7 @@ def trip(request: Request, body: TripRequestBody) -> JSONResponse:
     chatlog = getattr(request.app.state, "chatlog", None)
 
     def log_search(outcome: str, result=None, ends=None, latency=None) -> None:
-        if chatlog is None:
+        if chatlog is None or body.refresh:
             return
         chatlog.safe_record_search(search_row(
             visitor_id=_visitor(request) or "", search_id=search_id,
@@ -331,7 +337,8 @@ def trip(request: Request, body: TripRequestBody) -> JSONResponse:
             origin=body.from_, destination=body.to, result=result, ends=ends,
             agencies=svc.agencies, latency_ms=latency, outcome=outcome))
 
-    if svc.trip_limiter.check(_ip(request)):
+    limiter = svc.refresh_limiter if body.refresh else svc.trip_limiter
+    if limiter.check(_ip(request)):
         log_search("rate_limited")
         return JSONResponse({"options": [], "notice": PLEASE_WAIT}, status_code=429)
     for p in (body.from_, body.to):
@@ -374,7 +381,7 @@ EVENTS = {"page_view", "option_selected", "details_opened", "ask_about_trip",
           "explore_opened", "explore_stop", "explore_route", "explore_go", "explore_parking",
           "explore_event", "app_install_clicked", "app_installed", "panel_minimized",
           "panel_restored", "journey_started", "journey_step", "journey_done", "menu_opened",
-          "trip_cleared"}
+          "trip_cleared", "trip_refreshed"}
 
 
 class EventBody(BaseModel):
