@@ -261,6 +261,8 @@ class _Planner:
                 confirmed = False  # rail GTFS not loaded
                 hours.append("")
                 continue
+            if svc.get("toward"):    # where the trains go, as their signs say
+                seg["toward"] = " or ".join(svc["toward"])
             days &= set(svc["days"])
             hours.append("; ".join(
                 f"{t['days']} {t['first_departure']}–{t['last_departure']}"

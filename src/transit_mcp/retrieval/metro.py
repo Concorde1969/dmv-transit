@@ -182,12 +182,13 @@ def leg_service(db: Database, leg: dict, complex_of: dict) -> dict | None:
     cur = db.conn.cursor()
     cur.row_factory = None
     bm, am = ",".join("?" * len(board)), ",".join("?" * len(alight))
-    # departures at the board station on this line: trip -> (sequence, time, service)
+    # departures at the board station on this line:
+    # trip -> (sequence, time, service, destination sign)
     departs = {
-        trip: (seq, dep, service)
-        for trip, seq, dep, service in cur.execute(
+        trip: (seq, dep, service, headsign)
+        for trip, seq, dep, service, headsign in cur.execute(
             f"""
-            SELECT st.trip_id, st.stop_sequence, st.departure_time, t.service_id
+            SELECT st.trip_id, st.stop_sequence, st.departure_time, t.service_id, t.headsign
               FROM gtfs_stop_times st
               JOIN gtfs_trips t ON t.feed_id = st.feed_id AND t.trip_id = st.trip_id
              WHERE st.feed_id = ? AND st.stop_id IN ({bm}) AND t.route_id = ?
@@ -196,6 +197,7 @@ def leg_service(db: Database, leg: dict, complex_of: dict) -> dict | None:
         )
     }
     by_service: dict[str, list[str]] = {}
+    signs: dict[str, int] = {}
     for trip, seq in cur.execute(
         f"SELECT trip_id, stop_sequence FROM gtfs_stop_times "
         f"WHERE feed_id = ? AND stop_id IN ({am})", (RAIL_FEED, *alight),
@@ -203,6 +205,8 @@ def leg_service(db: Database, leg: dict, complex_of: dict) -> dict | None:
         hit = departs.get(trip)
         if hit and seq > hit[0] and hit[1]:  # the train reaches the alight station
             by_service.setdefault(hit[2], []).append(hit[1])
+            if hit[3]:
+                signs[hit[3]] = signs.get(hit[3], 0) + 1
     masks = _service_day_masks(db, RAIL_FEED)
     by_day: dict[int, dict] = {}
     for service, deps in by_service.items():
@@ -220,8 +224,13 @@ def leg_service(db: Database, leg: dict, complex_of: dict) -> dict | None:
             groups[-1][0].append(dow)
         else:
             groups.append(([dow], by_day[dow]))
+    # Where these trains are going, as their signs say (most trains first; a sign on
+    # under a tenth of them, such as a few trains ending early, is left out).
+    total = sum(signs.values())
+    toward = [s for s, n in sorted(signs.items(), key=lambda kv: -kv[1]) if n >= 0.1 * total]
     return {
         "days": [_DAY_KEYS[d] for d in sorted(by_day)],
+        "toward": toward,
         "first_and_last_trains": [
             {"days": _span(days), "first_departure": _clock(t["first"]),
              "last_departure": _clock(t["last"])}
@@ -300,6 +309,17 @@ def metro_route(db: Database, origin: str, destination: str) -> dict:
     if not route["legs"]:
         return {"error": "same_station", "origin": o["name"], "destination": d["name"]}
 
+    # Which way to go: the destination signs of the trains that make each leg, from
+    # the schedule (WMATA's station list still has the Yellow Line running to Fort
+    # Totten; its trains say Greenbelt or Mt Vernon Sq).
+    complex_of = _network(db)[3]
+    for leg in route["legs"]:
+        leg["service"] = leg_service(db, leg, complex_of)
+        if leg["service"] and leg["service"].get("toward"):
+            leg["toward"] = " or ".join(leg["service"].pop("toward"))
+        elif leg["service"]:
+            leg["service"].pop("toward", None)
+
     parts = []
     for n, leg in enumerate(route["legs"]):
         verb = "Take" if n == 0 else "Change to"
@@ -322,16 +342,13 @@ def metro_route(db: Database, origin: str, destination: str) -> dict:
         (o["code"], d["code"]),
     ).fetchone()
 
-    complex_of = _network(db)[3]
     service_note = None
-    for leg in route["legs"]:
-        leg["service"] = leg_service(db, leg, complex_of)
     if any(leg["service"] is None for leg in route["legs"]):
         service_note = ("Metrorail schedule data (GTFS) isn't loaded, so service days "
                         "and hours can't be confirmed here.")
     elif any(not leg["service"]["days"] for leg in route["legs"]):
         service_note = ("WMATA's schedule has no train for at least one of these legs "
-                        "in the current timetable — check wmata.com before travelling.")
+                        "in the current timetable.")
     prov = feed_provenance(db, RAIL_FEED)
     scope = TripScope()
     for leg in route["legs"]:

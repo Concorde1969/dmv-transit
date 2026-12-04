@@ -125,6 +125,8 @@ new to transit and says so, or is planning a trip with several parts.
 When you need several lookups that don't depend on each other (a route and its alerts, \
 two stations, fares for two legs), ask for all of them in the same reply rather than one \
 at a time: each extra round makes the rider wait.
+Don't write anything to the rider before or alongside a lookup ("Let me check..."): it \
+isn't shown. Write the answer once you have every result you need.
 
 ## How to write
 Your audience is often older adults (55+) who have never used public transit:
@@ -329,14 +331,13 @@ async def run_chat(
                 tools=tools,
             ) as stream:
                 async for event in stream:
+                    # Held until the round ends: text written alongside a lookup came
+                    # before its results (and may be from memory), so it isn't shown.
                     if (
                         event.type == "content_block_delta"
                         and event.delta.type == "text_delta"
                     ):
-                        if grounded:
-                            yield {"type": "text", "text": event.delta.text}
-                        else:
-                            buffered.append(event.delta.text)
+                        buffered.append(event.delta.text)
                 final = await stream.get_final_message()
         except Exception as exc:  # noqa: BLE001
             yield {"type": "error", "message": f"{type(exc).__name__}: {exc}"}
@@ -354,9 +355,9 @@ async def run_chat(
                 {"role": "user", "content": [{"type": "text", "text": GROUNDING_NUDGE}]}
             )
             continue
-        if buffered:
-            yield {"type": "text", "text": "".join(buffered)}
         if not tool_uses:
+            if buffered:
+                yield {"type": "text", "text": "".join(buffered)}
             yield {"type": "done", "stop_reason": final.stop_reason}
             return
         grounded = True

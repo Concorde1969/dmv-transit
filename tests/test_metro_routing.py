@@ -215,3 +215,26 @@ def test_without_rail_gtfs_service_is_not_claimed(metro_db):
     r = metro.metro_route(metro_db, "DCA", "IAD")
     assert all(leg["service"] is None for leg in r["legs"])
     assert "isn't loaded" in r["service_note"]
+
+
+def test_direction_comes_from_the_trains_signs_not_the_line_list(metro_db):
+    # The stored order runs the Blue Line to Federal Triangle; the trains themselves say
+    # where they go (as the Yellow Line's say Greenbelt or Mt Vernon Sq, not Fort Totten).
+    _rail_gtfs(metro_db)
+    metro_db.conn.execute("UPDATE gtfs_trips SET headsign = 'Largo' WHERE trip_id IN "
+                          "('b-wk', 'b-late')")
+    metro_db.conn.execute("UPDATE gtfs_trips SET headsign = 'Mt Vernon Sq' "
+                          "WHERE trip_id = 'b-sun'")
+    metro_db.commit()
+    r = metro.metro_route(metro_db, "DCA", "Rosslyn")
+    assert r["legs"][0]["toward"] == "Largo or Mt Vernon Sq"
+    assert "toward Largo or Mt Vernon Sq" in r["summary"]
+    assert "toward" not in r["legs"][0]["service"]
+
+
+def test_no_train_note_doesnt_send_riders_elsewhere(metro_db):
+    _rail_gtfs(metro_db)
+    metro_db.conn.execute("DELETE FROM gtfs_stop_times WHERE trip_id LIKE 's-%'")
+    metro_db.commit()
+    note = metro.metro_route(metro_db, "DCA", "IAD")["service_note"]
+    assert note and "wmata.com" not in note and "check" not in note

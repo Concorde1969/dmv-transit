@@ -339,3 +339,24 @@ def test_the_assistant_never_sees_staleness_bookkeeping():
     assert "\n" not in for_model(raw)                      # compact
     assert for_model("not json") == "not json"
     assert extract_sources(raw)[0]["url"] == "https://www.wmata.com/pay.html"   # page list intact
+
+
+def test_text_written_alongside_a_lookup_is_never_shown():
+    # "Both are on the Yellow Line — let me confirm" came from memory before the lookup.
+    async def go():
+        first = SimpleNamespace(content=[_text_block("Both are on the Yellow Line."),
+                                         _tool_use_block("a", "get_fare", {})],
+                                stop_reason="tool_use")
+        mid = SimpleNamespace(content=[_text_block("Let me also check..."),
+                                       _tool_use_block("b", "get_fare", {})],
+                              stop_reason="tool_use")
+        final = SimpleNamespace(content=[_text_block("Take the Blue Line.")],
+                                stop_reason="end_turn")
+        client = _FakeClient([_FakeStream(["Both are on the Yellow Line."], first),
+                              _FakeStream(["Let me also check..."], mid),
+                              _FakeStream(["Take the ", "Blue Line."], final)])
+        messages = [{"role": "user", "content": "park and ride to DCA?"}]
+        events = [e async for e in run_chat(client=client, bridge=_FakeBridge(), model="m",
+                                            messages=messages, max_tokens=256, max_iterations=6)]
+        assert "".join(e["text"] for e in events if e["type"] == "text") == "Take the Blue Line."
+    asyncio.run(go())
