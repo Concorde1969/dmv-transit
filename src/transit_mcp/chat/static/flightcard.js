@@ -71,6 +71,6 @@ export function flightCard({ flight: f, guidance: g }) {
       <div><dt>${esc(label(f.destination, "Arrives"))}</dt><dd>${when(f.arrival)}${where(f.arrival, f.arrival.baggage_claim)}</dd></div>
     </dl>
     ${plan}
-    <p class="fc-src">Flight status from FlightAware. Confirm with your airline.</p>`;
+    <p class="fc-src">Flight status from FlightAware.</p>`;
   return el;
 }

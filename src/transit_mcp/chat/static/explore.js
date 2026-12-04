@@ -228,7 +228,7 @@ function showParking(map, f) {
     ${lot.cost ? `<p class="xp-cost">${esc(lot.cost)}</p>` : ""}
     ${options ? `<ul class="xp-options">${options}</ul>` : ""}
     ${lot.notes || also ? `<details class="xp-more"><summary>More about parking here</summary><p class="xp-note">${esc(lot.notes || "")}${also}</p></details>` : ""}
-    <p class="xp-note">From <a href="${esc(lot.source)}" target="_blank" rel="noopener">${esc(source)}</a>${lot.checked ? `, checked ${esc(lot.checked)}` : ""}. Confirm before you park.</p>
+    <p class="xp-note">From <a href="${esc(lot.source)}" target="_blank" rel="noopener">${esc(source)}</a>${lot.checked ? `, checked ${esc(lot.checked)}` : ""}.</p>
     <div class="popup-actions"><button class="btn small primary" type="button" data-act="to">Go here</button>
       <button class="btn small quiet" type="button" data-act="from">Start here</button></div>`);
   const [lon, lat] = f.geometry.coordinates;
@@ -255,7 +255,7 @@ function showEvent(map, f) {
     <p class="xp-cost">${when}</p>
     <ul class="xp-options"><li>${esc(ev.dates)}</li>${(ev.usual_hours || []).map((h) => `<li>${esc(h)}</li>`).join("")}${ev.cost ? `<li>${esc(ev.cost)}</li>` : ""}</ul>
     ${more ? `<details class="xp-more"><summary>More about this event</summary>${more}</details>` : ""}
-    <p class="xp-note">From <a href="${esc(ev.source)}" target="_blank" rel="noopener">${esc(source)}</a>${ev.checked ? `, checked ${esc(ev.checked)}` : ""}. Confirm before you go.</p>
+    <p class="xp-note">From <a href="${esc(ev.source)}" target="_blank" rel="noopener">${esc(source)}</a>${ev.checked ? `, checked ${esc(ev.checked)}` : ""}.</p>
     <div class="popup-actions"><button class="btn small primary" type="button" data-act="to">Go here</button>
       <button class="btn small quiet" type="button" data-act="ask">Ask about it</button></div>`);
   const [lon, lat] = f.geometry.coordinates;
