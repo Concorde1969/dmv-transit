@@ -12,6 +12,10 @@ const maplibregl = ML.default || ML;
 const $ = (id) => document.getElementById(id);
 const ORIGIN = location.origin;
 const DMV_CENTER = [-77.0369, 38.9072];
+// How far the map (flat and 3D) goes: Martinsburg (west, and the farthest north) to
+// Annapolis (east), Fredericksburg's VRE station (south), past North Baltimore — with
+// about 5 km to spare on each side.
+const MAP_BOUNDS = [[-78.02, 38.25], [-76.42, 39.51]];
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isPhone = () => matchMedia("(max-width: 720px)").matches;
 
@@ -147,6 +151,7 @@ async function initMap() {
   }
   map = new maplibregl.Map({
     container: "map", style, center: DMV_CENTER, zoom: 10.6, minZoom: 7, maxZoom: 18,
+    maxBounds: MAP_BOUNDS,
     attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
