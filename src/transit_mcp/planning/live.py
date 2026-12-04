@@ -163,8 +163,10 @@ class LiveSettings:
     max_live_calls: int = 8
     max_transfers: int = 2         # two-transfer trips only when nothing simpler works
     two_transfer_wait_s: int = 3600   # longest wait at either change of such a trip
-    near_stop_s: int = 180         # stops within this extra walk of a route's closest count
-                                   # as close: their departures come before farther ones'
+    near_stop_s: int = 60          # stops within this extra walk of the closest count as
+                                   # close: their departures come before farther ones'
+    close_start_s: int = 300       # when some option starts within this walk...
+    far_start_s: int = 900         # ...options walking longer than this to start are dropped
 
     @classmethod
     def from_settings(cls, s) -> LiveSettings:
@@ -449,7 +451,28 @@ class LivePlanner:
                 kept.append(c)
             elif self._listing_rank(c) < self._listing_rank(kept[twin]):
                 kept[twin] = c
-        return kept[: self.cfg.max_options]
+        return self._closest_first(kept)[: self.cfg.max_options]
+
+    def _closest_first(self, options: list[Candidate]) -> list[Candidate]:
+        """Close stops before sooner departures. When some option starts within a short
+        walk (close_start_s), ones that need a long walk to their first stop (over
+        far_start_s) are dropped; then the options from the closest stops (within
+        near_stop_s of the nearest) come first, best first, and the rest after them.
+        A train from the stop outside in 10 minutes is listed before one from a stop down
+        the street in 5."""
+        if not options:
+            return options
+        start = {id(c): c.walk_start_s - self._origin_shuttle_s(c) for c in options}
+        nearest = min(start.values())
+        if nearest <= self.cfg.close_start_s:
+            options = [c for c in options if start[id(c)] <= self.cfg.far_start_s]
+        return sorted(options, key=lambda c: (start[id(c)] > nearest + self.cfg.near_stop_s,
+                                              self._score(c)))
+
+    def _origin_shuttle_s(self, c: Candidate) -> int:
+        """The airport shuttle part of the walk to the first stop (it isn't walking)."""
+        link = self._link(c, "origin")
+        return link.link_s if link is not None else 0
 
     def _same_vehicles(self, a: Candidate, b: Candidate) -> bool:
         """The same trip listed by two feeds — Amtrak's GTFS also lists the MARC trains
@@ -836,7 +859,7 @@ class LivePlanner:
 
         Close stops come before departure time: the same vehicle is boarded where the
         rider can leave latest (the closer stop, not an earlier one up the line), and
-        departures from a route's closest stops (within near_stop_s of extra walking) go
+        departures from a route's closest stops (within near_stop_s of extra walking to the first stop) go
         first; farther stops only when none of those can be caught."""
         by_sig: dict[tuple, list[Candidate]] = defaultdict(list)
         for c in cands:
@@ -853,9 +876,10 @@ class LivePlanner:
                                                                       -self._walk(cur)):
                     same[key] = c
             members = list(same.values())
-            closest = min(self._walk(c) for c in members)
-            near = [c for c in members if self._walk(c) <= closest + self.cfg.near_stop_s]
-            far = [c for c in members if self._walk(c) > closest + self.cfg.near_stop_s]
+            # Close stops before sooner departures: the stop the rider reaches first.
+            closest = min(c.walk_start_s for c in members)
+            near = [c for c in members if c.walk_start_s <= closest + self.cfg.near_stop_s]
+            far = [c for c in members if c.walk_start_s > closest + self.cfg.near_stop_s]
             if not any(self._feasible(c) in ("ok", "long_transfer_wait") for c in near):
                 near, far = near + far, []
             # earliest arrival for each departure time, then in departure order

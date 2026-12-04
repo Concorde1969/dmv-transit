@@ -120,3 +120,47 @@ def test_the_assistant_hears_about_the_other_trains_too(net):
     (opt,) = plan(net)["options"]
     (ride,) = [s for s in brief_option(opt, TZ)["steps"] if "toward Vienna" in s]
     assert "any of these also goes: BL toward Franconia at 8:08" in ride
+
+
+def _stop(db, feed, stop_id, name, lat, lon):
+    db.conn.execute("INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon) "
+                    "VALUES (?, ?, ?, ?, ?)", (feed, stop_id, name, lat, lon))
+
+
+def test_the_closer_stop_wins_even_when_the_other_departs_sooner(net):
+    # Stop X (~170 m, about 3 min) has a bus in 5 minutes; the stop outside in 10.
+    _stop(net, "bus", "X", "Stop X", 38.9015, -77.0300)
+    _trip(net, "bus", "from_x", "R10", [("X", "08:05:00"), ("END", "08:22:00")])
+    _trip(net, "bus", "from_near", "R10", [("NEAR", "08:10:00"), ("END", "08:28:00")])
+    (opt,) = plan(net)["options"]
+    assert opt["legs"][1]["board"]["name"] == "Near stop" and opt["id"] == "bus:from_near"
+
+
+def test_options_from_the_closest_stops_are_listed_first(net):
+    # A different route from a stop down the street leaves sooner and arrives sooner,
+    # but the train from the station outside is listed first.
+    _stop(net, "bus2", "X", "Stop X", 38.9015, -77.0300)
+    _stop(net, "bus2", "E2", "End 2", 38.9301, -77.0300)
+    net.conn.execute("INSERT INTO gtfs_calendar (feed_id, service_id, monday, start_date, "
+                     "end_date) VALUES ('bus2', 'WK', 1, '20260101', '20271231')")
+    net.conn.execute("INSERT INTO gtfs_routes (feed_id, route_id, short_name, route_type) "
+                     "VALUES ('bus2', 'R20', '20', 3)")
+    _trip(net, "bus2", "quick", "R20", [("X", "08:05:00"), ("E2", "08:15:00")])
+    _trip(net, "metro", "o1", "OR", [("P", "08:10:00"), ("Q", "08:22:00")])
+    opts = plan(net)["options"]
+    assert [o["legs"][1]["route_id"] for o in opts] == ["OR", "R20"]
+
+
+def test_a_long_walk_to_start_is_dropped_when_a_stop_is_close(net):
+    _stop(net, "bus", "FARAWAY", "Far away", 38.8900, -77.0300)        # ~1.1 km, 20 min
+    _trip(net, "bus", "far", "R10", [("FARAWAY", "08:21:00"), ("END", "08:24:00")])
+    _trip(net, "metro", "o1", "OR", [("P", "08:10:00"), ("Q", "08:40:00")])
+    opts = plan(net)["options"]
+    assert [o["legs"][1]["route_id"] for o in opts] == ["OR"]
+
+
+def test_a_long_walk_is_still_offered_when_nothing_is_close(net):
+    _stop(net, "bus", "FARAWAY", "Far away", 38.8900, -77.0300)
+    _trip(net, "bus", "far", "R10", [("FARAWAY", "08:21:00"), ("END", "08:24:00")])
+    (opt,) = plan(net)["options"]
+    assert opt["legs"][1]["board"]["name"] == "Far away"
