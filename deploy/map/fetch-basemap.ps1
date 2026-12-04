@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Version = '1.31.2'
-$Bbox = '-79.3,37.4,-75.3,40.1'
+$Bbox = '-78.02,38.25,-76.42,39.51'   # the site's area (geocode.py REGION)
 $MaxZoom = 15
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Dir = Join-Path $Root 'data\map'

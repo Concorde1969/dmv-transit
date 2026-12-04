@@ -362,7 +362,7 @@ def test_places_suggestions_then_the_picked_place():
     body = json.loads(req.content)
     assert req.headers["X-Goog-Api-Key"] == "P-KEY" and "P-KEY" not in str(req.url)
     assert body["sessionToken"] == "session-1234" and body["includedRegionCodes"] == ["us"]
-    assert body["locationRestriction"]["rectangle"]["low"]["latitude"] == 37.4
+    assert body["locationRestriction"]["rectangle"]["low"]["latitude"] == 38.25
     place = p.details("ChIJ_capital_hilton", "session-1234")
     assert place["label"] == "Capital Hilton" and place["kind"] == "lodging"
     assert (place["lat"], place["lon"]) == (38.9026, -77.0365)

@@ -13,7 +13,7 @@ set -euo pipefail
 
 PMTILES_VERSION="1.31.2"
 BUILD="${1:-20261026}"                         # Protomaps build date (YYYYMMDD)
-BBOX="-79.3,37.4,-75.3,40.1"                    # west,south,east,north
+BBOX="-78.02,38.25,-76.42,39.51"                # west,south,east,north (geocode.py REGION)
 MAXZOOM=15
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/map"
 TOOL_DIR="$DIR/.tool"

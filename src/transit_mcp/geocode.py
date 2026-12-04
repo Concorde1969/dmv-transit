@@ -24,9 +24,11 @@ import httpx
 log = logging.getLogger("transit_mcp.geocode")
 BASE = "https://geocode.maps.co"
 GOOGLE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
-# Covers the area the site's agencies serve (Fredericksburg to Baltimore, the Eastern
-# Shore to Winchester).
-REGION = {"south": 37.4, "north": 40.1, "west": -79.3, "east": -75.3}
+# The area the site covers, the same box the map shows (chat/static/app.js MAP_BOUNDS
+# and deploy/map/fetch-basemap.*): Martinsburg (west, and the farthest north) to
+# Annapolis (east), Fredericksburg's VRE station (south), past North Baltimore, with
+# about 5 km to spare.
+REGION = {"south": 38.25, "north": 39.51, "west": -78.02, "east": -76.42}
 _MIN_INTERVAL_S = {"mapsco": 0.25, "google": 0.05}
 _CACHE_S = 24 * 3600
 

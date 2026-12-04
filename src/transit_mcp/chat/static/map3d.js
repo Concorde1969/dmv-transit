@@ -12,7 +12,12 @@ import * as ML from "/static/map/vendor/maplibre-gl.mjs";
 const maplibregl = ML.default || ML;
 const DEFAULT_HEIGHT = 8;      // meters, for buildings without a recorded height
 const MIN_ZOOM = 13;           // buildings only when zoomed in this far
-const TILT = 58, TURN = -17;   // the view when 3D comes on
+const TILT = 55, TURN = -17;   // the view when 3D comes on
+const MAX_TILT = 65;           // steeper views load far more of the distance
+// 3D only from full-detail tiles: the basemap leaves most small buildings out of its
+// less-detailed ones (used farther off in a tilted view), which made the city look
+// half-built. Farther off, buildings stay flat footprints, faded by the haze.
+const DETAIL_ZOOM = 14;
 const POI_ZOOM_3D = 17;        // place icons only this close while in 3D (less clutter)
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -131,8 +136,9 @@ whenMap((map) => {
     // The Monument and the Capitol's dome are drawn below as their real shapes: here,
     // the Monument's box and the dome's straight-sided drum are left out.
     filter: ["all",
-      ["!", ["all", [">", ["coalesce", ["get", "height"], 0], 169],
-        ["<", ["coalesce", ["get", "height"], 0], 170]]],
+      [">=", ["zoom"], DETAIL_ZOOM],
+      ["!", ["all", [">", ["coalesce", ["get", "height"], 0], 160],
+        ["<", ["coalesce", ["get", "height"], 0], 180]]],
       ["!", ["all", ["==", ["get", "kind"], "building_part"],
         ["==", ["get", "min_height"], DOME.base], ["==", ["get", "height"], DOME.top]]]],
     layout: { visibility: "none" },
@@ -265,7 +271,7 @@ whenMap((map) => {
       .setHTML("<strong>Washington Monument</strong><br>169 m (555 ft) tall")
       .addTo(map);
     if (reduceMotion()) return;
-    map.easeTo({ center: [MONUMENT.lon, MONUMENT.lat], zoom: 16.2, pitch: 68, duration: 1500 });
+    map.easeTo({ center: [MONUMENT.lon, MONUMENT.lat], zoom: 16.2, pitch: 62, duration: 1500 });
     map.once("moveend", () => {
       if (!on) return;
       const start = performance.now(), from = map.getBearing();
@@ -289,7 +295,7 @@ whenMap((map) => {
     if (show) {
       map.setSky({
         "sky-color": "#BFE0EC", "horizon-color": "#EAF3EE", "fog-color": "#EEF2EB",
-        "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.25,
+        "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.85, "fog-ground-blend": 0.45,
         "atmosphere-blend": 0.6,
       });
       map.setLight({ anchor: "map", position: [1.4, 210, 35], color: "#FFF6E8", intensity: 0.35 });
@@ -318,10 +324,9 @@ whenMap((map) => {
     for (const id of ["buildings-3d", "monument-3d", "capitol-dome-3d", "saarinen-3d"]) {
       map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
     }
-    for (const l of flat) map.setLayoutProperty(l.id, "visibility", on ? "none" : "visible");
     scenery(on);
     if (on) {
-      map.setMaxPitch(75);
+      map.setMaxPitch(MAX_TILT);
       map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
       map.easeTo({ pitch: TILT, bearing: TURN, zoom: Math.max(map.getZoom(), 15.2),
         duration: reduceMotion() ? 0 : 1200 });
