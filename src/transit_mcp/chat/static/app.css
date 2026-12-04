@@ -868,3 +868,5 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   width: 44px; height: 44px; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink);
 }
 .maplibregl-ctrl-group .map3d-btn[aria-pressed="true"] { background: var(--action); color: #fff; }
+.map3d-pop .maplibregl-popup-content { padding: 10px 30px 10px 14px; font-size: 15px; line-height: 1.35;
+  border-radius: 12px; }
