@@ -49,6 +49,61 @@ function monumentSlices() {
   return { type: "FeatureCollection", features: out };
 }
 
+// ---- the Capitol dome ------------------------------------------------------------------
+// OpenStreetMap has the Capitol's drum tiers, lantern and Statue of Freedom, but its dome
+// is a straight-sided drum (13.4 m radius, 51.8–67.3 m). It's drawn rounded instead,
+// same center, width and height, curving in to meet the lantern's base (5.3 m radius).
+const DOME = { lon: -77.009074, lat: 38.8898, base: 51.8, top: 67.3, radius: 13.4,
+  lantern: 5.3 };
+
+function circle(cx, cy, radiusM, sides = 48) {
+  const dLat = radiusM / 111320, dLon = radiusM / (111320 * Math.cos(cy * Math.PI / 180));
+  const ring = [];
+  for (let i = 0; i <= sides; i++) {
+    const a = (2 * Math.PI * i) / sides;
+    ring.push([cx + dLon * Math.cos(a), cy + dLat * Math.sin(a)]);
+  }
+  return [ring];
+}
+
+function domeSlices() {
+  const out = [], n = 40, rise = DOME.top - DOME.base;
+  for (let i = 0; i < n; i++) {
+    const b = DOME.base + (rise * i) / n, t = DOME.base + (rise * (i + 1)) / n;
+    const z = ((b + t) / 2 - DOME.base) / rise;            // 0 at the base, 1 at the top
+    const r = Math.max(DOME.lantern, DOME.radius * Math.sqrt(1 - z * z));
+    out.push({ type: "Feature", properties: { base: b, top: t },
+      geometry: { type: "Polygon", coordinates: circle(DOME.lon, DOME.lat, r) } });
+  }
+  return { type: "FeatureCollection", features: out };
+}
+
+// ---- Dulles: the Saarinen terminal's roof -------------------------------------------------
+// OpenStreetMap has the roof's footprint (no height). The roof hangs in a curve between
+// two rows of piers, 65 ft (19.8 m) on the landside (south) and 40 ft (12.2 m) on the
+// airside (north). The dip between them isn't published: SAG is an estimate.
+const SAARINEN = {
+  south: [[-77.44555324, 38.95244859], [-77.45006204, 38.95248405]],   // landside edge
+  north: [[-77.44554520, 38.95303472], [-77.45005399, 38.95307226]],   // airside edge
+  landside: 19.8, airside: 12.2, SAG: 4,
+};
+const SAARINEN_CENTER = [-77.4478, 38.95276];
+
+function saarinenSlices() {
+  const { south, north, landside, airside, SAG } = SAARINEN;
+  const mix = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  const out = [], n = 32;
+  for (let i = 0; i < n; i++) {
+    const u0 = i / n, u1 = (i + 1) / n, u = (u0 + u1) / 2;     // 0 landside .. 1 airside
+    const top = landside + (airside - landside) * u - SAG * 4 * u * (1 - u);
+    const ring = [mix(south[0], north[0], u0), mix(south[1], north[1], u0),
+      mix(south[1], north[1], u1), mix(south[0], north[0], u1), mix(south[0], north[0], u0)];
+    out.push({ type: "Feature", properties: { base: 0, top },
+      geometry: { type: "Polygon", coordinates: [ring] } });
+  }
+  return { type: "FeatureCollection", features: out };
+}
+
 function whenMap(go, tries = 0) {
   const map = window.dmvMap;
   if (!map) {
@@ -73,9 +128,13 @@ whenMap((map) => {
   map.addLayer({
     id: "buildings-3d", type: "fill-extrusion", source: "protomaps",
     "source-layer": "buildings", minzoom: MIN_ZOOM,
-    // The monument's own footprint is drawn below as the real shape, not a box.
-    filter: ["!", ["all", [">", ["coalesce", ["get", "height"], 0], 169],
-      ["<", ["coalesce", ["get", "height"], 0], 170]]],
+    // The Monument and the Capitol's dome are drawn below as their real shapes: here,
+    // the Monument's box and the dome's straight-sided drum are left out.
+    filter: ["all",
+      ["!", ["all", [">", ["coalesce", ["get", "height"], 0], 169],
+        ["<", ["coalesce", ["get", "height"], 0], 170]]],
+      ["!", ["all", ["==", ["get", "kind"], "building_part"],
+        ["==", ["get", "min_height"], DOME.base], ["==", ["get", "height"], DOME.top]]]],
     layout: { visibility: "none" },
     paint: {
       // An outline that has detailed pieces inside it (the Capitol's wings and dome
@@ -108,6 +167,32 @@ whenMap((map) => {
         "lower", "#FFFDF9", "upper", "#F3EFE8", "#FBF9F4"],
       "fill-extrusion-opacity": 1,
       "fill-extrusion-vertical-gradient": false,
+    },
+  }, firstLabel);
+
+  map.addSource("capitol-dome", { type: "geojson", data: domeSlices() });
+  map.addLayer({
+    id: "capitol-dome-3d", type: "fill-extrusion", source: "capitol-dome", minzoom: MIN_ZOOM,
+    layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-base": rise(["get", "base"]),
+      "fill-extrusion-height": rise(["get", "top"]),
+      "fill-extrusion-color": "#F5F2EA",
+      "fill-extrusion-opacity": 1,
+      "fill-extrusion-vertical-gradient": false,
+    },
+  }, firstLabel);
+
+  map.addSource("saarinen", { type: "geojson", data: saarinenSlices() });
+  map.addLayer({
+    id: "saarinen-3d", type: "fill-extrusion", source: "saarinen", minzoom: MIN_ZOOM,
+    layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-base": 0,
+      "fill-extrusion-height": rise(["get", "top"]),
+      "fill-extrusion-color": "#ECEAE4",
+      "fill-extrusion-opacity": 1,
+      "fill-extrusion-vertical-gradient": true,
     },
   }, firstLabel);
 
@@ -147,6 +232,12 @@ whenMap((map) => {
       if (!ring?.length) continue;
       const pt = [ring.reduce((s, p) => s + p[0], 0) / ring.length,
         ring.reduce((s, p) => s + p[1], 0) / ring.length];
+      // The Saarinen roof's own footprint (no height) is drawn above as its real shape.
+      if (part.properties.height == null && Math.abs(pt[0] - SAARINEN_CENTER[0]) < 0.0004
+          && Math.abs(pt[1] - SAARINEN_CENTER[1]) < 0.0003) {
+        map.setFeatureState({ source: "protomaps", sourceLayer: "buildings", id: part.id },
+          { has_parts: true });
+      }
       for (const o of outlines) {
         if (flattened.has(o.f.id) || pt[0] < o.box[0] || pt[0] > o.box[2]
             || pt[1] < o.box[1] || pt[1] > o.box[3]) continue;
@@ -224,7 +315,7 @@ whenMap((map) => {
     button.setAttribute("aria-pressed", String(on));
     button.setAttribute("aria-label", on ? "Back to the flat map" : "Show buildings in 3D");
     button.title = button.getAttribute("aria-label");
-    for (const id of ["buildings-3d", "monument-3d"]) {
+    for (const id of ["buildings-3d", "monument-3d", "capitol-dome-3d", "saarinen-3d"]) {
       map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
     }
     for (const l of flat) map.setLayoutProperty(l.id, "visibility", on ? "none" : "visible");
