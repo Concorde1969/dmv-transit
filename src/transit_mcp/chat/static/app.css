@@ -862,3 +862,9 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   .xp-layers[aria-expanded="true"] { background: var(--action); color: #fff; }
   .xp-head .icon-btn { margin-left: 0; }
 }
+
+/* ---------- 3D view (prototype) ---------- */
+.maplibregl-ctrl-group .map3d-btn {
+  width: 44px; height: 44px; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink);
+}
+.maplibregl-ctrl-group .map3d-btn[aria-pressed="true"] { background: var(--action); color: #fff; }
