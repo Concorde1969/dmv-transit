@@ -251,6 +251,10 @@ button, input, textarea { font: inherit; color: inherit; }
   border-radius: 9px; font-weight: 700; font-size: 16px; line-height: 1;
 }
 .pill.rail { border-radius: 999px; padding: 0 13px 0 6px; }
+/* Several Metro lines that all make the trip: their bullets side by side. */
+.pill-group { display: inline-flex; gap: 4px; }
+.pill.rail.bullet-only { padding: 0 6px; }
+.also-note { color: var(--ink-2); }
 .pill .bullet {
   width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(255,255,255,.25);

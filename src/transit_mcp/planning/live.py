@@ -132,6 +132,10 @@ class Candidate:
     walk_start_s: int
     walk_end_s: int
     transfer_walk_s: list[int] = field(default_factory=list)
+    # Other trains between the same two stations that work as well (ride index, Ride):
+    # Blue, Orange and Silver from Capitol South to Stadium-Armory, say.
+    also: list[tuple[int, Ride]] = field(default_factory=list)
+    of: Candidate | None = field(default=None, repr=False, compare=False)  # whose "also"
 
     @property
     def arrive(self) -> int:
@@ -159,6 +163,8 @@ class LiveSettings:
     max_live_calls: int = 8
     max_transfers: int = 2         # two-transfer trips only when nothing simpler works
     two_transfer_wait_s: int = 3600   # longest wait at either change of such a trip
+    near_stop_s: int = 180         # stops within this extra walk of a route's closest count
+                                   # as close: their departures come before farther ones'
 
     @classmethod
     def from_settings(cls, s) -> LiveSettings:
@@ -192,6 +198,7 @@ class LivePlanner:
         self._boardings: dict[str, list[Call]] = {}
         self._links: dict[str, dict[tuple[str, str], NearStop]] = {"origin": {},
                                                                     "destination": {}}
+        self._route_types: dict[tuple[str, str], int] = {}
         self._down: list[tuple[Call, Call, int]] = []
         self._up: dict[tuple[str, str], list[tuple[Call, Call, int]]] = {}
         self.live_calls = 0
@@ -416,17 +423,27 @@ class LivePlanner:
         groups = self._groups(cands)
         # Live times for the next few departures of the most promising route choices.
         self._apply_realtime([c for g in groups[: self.cfg.max_options * 2] for c in g[:3]])
-        good = []
+        good, shown_later = [], []
         for g in groups:
             # The first departure with short transfers, else the first one that works.
             chosen = (next((c for c in g if self._feasible(c) == "ok"), None)
                       or next((c for c in g if self._feasible(c) == "long_transfer_wait"), None))
             if chosen:
+                later = self._also(chosen, g)
+                chosen.also = [(i, c.rides[i]) for i, c in later]
+                for _, c in later:
+                    c.of = chosen          # an option's own later trains never rule it out
+                shown_later += [c for _, c in later]
                 good.append(chosen)
         # Long waits at a transfer only when no option has short ones.
         short = [c for c in good if self._feasible(c) == "ok"]
         kept: list[Candidate] = []
-        for c in sorted(self._drop_dominated(short or good), key=self._score):
+        # An option's later trains (listed on it) can rule out others too: the Blue
+        # Line train after the Orange from the station outside beats a long walk to
+        # another station.
+        for c in sorted(self._worse_on_every_count(self._drop_dominated(short or good),
+                                                   shown_later),
+                        key=self._score):
             twin = next((i for i, k in enumerate(kept) if self._same_vehicles(c, k)), None)
             if twin is None:
                 kept.append(c)
@@ -786,19 +803,65 @@ class LivePlanner:
         return (c.arrive + 300 * (len(c.rides) - 1) + c.walk_start_s + c.walk_end_s
                 - self._shuttle_s(c))
 
+    def _route_type(self, feed: str, route_id: str) -> int:
+        key = (feed, route_id)
+        if key not in self._route_types:
+            row = self.db.conn.execute(
+                "SELECT route_type FROM gtfs_routes WHERE feed_id = ? AND route_id = ?",
+                key).fetchone()
+            self._route_types[key] = (int(row["route_type"]) if row and row["route_type"]
+                                      is not None else 3)
+        return self._route_types[key]
+
+    def _is_metro(self, r: Ride) -> bool:
+        return self._route_type(r.feed, r.route_id) == 1      # subway / metro
+
+    def _station(self, feed: str, stop_id: str) -> str:
+        s = self.stop(feed, stop_id)
+        return s.get("parent_name") or s.get("name") or stop_id
+
+    def _sig(self, c: Candidate) -> tuple:
+        """The route choice a candidate stands for. A Metro ride counts by its two
+        stations, not its line: where lines share track (Blue, Orange and Silver through
+        downtown), any of their trains is the same choice, so they make one option and
+        leave room for others (a bus that gets closer, say)."""
+        return tuple((r.feed, "between", self._station(r.feed, r.board_stop),
+                      self._station(r.feed, r.alight_stop)) if self._is_metro(r)
+                     else (r.feed, r.route_id) for r in c.rides)
+
     def _groups(self, cands: list[Candidate], per_group: int = 4) -> list[list[Candidate]]:
         """Candidates grouped by route choice (e.g. Blue Line → Silver Line), each group in
         departure order (the first catchable one wins later), groups best first. Keeping
-        several departures per group means a just-missed train doesn't hide the next."""
+        several departures per group means a just-missed train doesn't hide the next.
+
+        Close stops come before departure time: the same vehicle is boarded where the
+        rider can leave latest (the closer stop, not an earlier one up the line), and
+        departures from a route's closest stops (within near_stop_s of extra walking) go
+        first; farther stops only when none of those can be caught."""
         by_sig: dict[tuple, list[Candidate]] = defaultdict(list)
         for c in cands:
-            by_sig[c.signature()].append(c)
+            by_sig[self._sig(c)].append(c)
         groups = []
         for members in by_sig.values():
-            # earliest arrival for each departure time, then in departure order
-            members.sort(key=lambda c: (c.rides[0].dep, c.arrive))
-            seen, kept = set(), []
+            # One way to ride the same vehicles: where the rider leaves latest, then walks
+            # least.
+            same: dict[tuple, Candidate] = {}
             for c in members:
+                key = tuple((r.feed, r.trip_id) for r in c.rides)
+                cur = same.get(key)
+                if cur is None or (self._leave(c), -self._walk(c)) > (self._leave(cur),
+                                                                      -self._walk(cur)):
+                    same[key] = c
+            members = list(same.values())
+            closest = min(self._walk(c) for c in members)
+            near = [c for c in members if self._walk(c) <= closest + self.cfg.near_stop_s]
+            far = [c for c in members if self._walk(c) > closest + self.cfg.near_stop_s]
+            if not any(self._feasible(c) in ("ok", "long_transfer_wait") for c in near):
+                near, far = near + far, []
+            # earliest arrival for each departure time, then in departure order
+            near.sort(key=lambda c: (c.rides[0].dep, c.arrive))
+            seen, kept = set(), []
+            for c in near:
                 if c.rides[0].dep not in seen:
                     seen.add(c.rides[0].dep)
                     kept.append(c)
@@ -808,6 +871,48 @@ class LivePlanner:
                                 default=None) for g in groups}
         return sorted(groups, key=lambda g: (catchable[id(g)] is None,
                                              catchable[id(g)] or min(map(self._score, g))))
+
+    def _leave(self, c: Candidate) -> int:
+        return c.rides[0].dep_eff - c.walk_start_s
+
+    def _walk(self, c: Candidate) -> int:
+        return c.walk_start_s + c.walk_end_s + sum(c.transfer_walk_s) - self._shuttle_s(c)
+
+    def _also(self, chosen: Candidate, group: list[Candidate], most: int = 3
+              ) -> list[tuple[int, Candidate]]:
+        """Later Metro trains that make the same trip: the same vehicles but for one
+        Metro ride, between the same two stations (any Blue, Orange or Silver train).
+        Each as (which ride differs, the candidate taking it)."""
+        out = []
+        for c in group:
+            if c is chosen or c.rides[0].dep < chosen.rides[0].dep or self._feasible(c) not in (
+                    "ok", "long_transfer_wait"):
+                continue
+            diff = [i for i, (a, b) in enumerate(zip(c.rides, chosen.rides))
+                    if (a.feed, a.trip_id) != (b.feed, b.trip_id)]
+            if len(diff) == 1 and self._is_metro(chosen.rides[diff[0]]):
+                out.append((diff[0], c))
+        return sorted(out, key=lambda x: x[1].rides[x[0]].dep_eff)[:most]
+
+    def _worse_on_every_count(self, options: list[Candidate],
+                              also: list[Candidate] = ()) -> list[Candidate]:
+        """Drops an option another beats on every count: that one leaves no earlier (give
+        or take 2 minutes), arrives no later and walks no more, counting each extra change
+        of vehicle as 5 minutes (as the ranking does), and is clearly better on one (a
+        minute sooner, 2 minutes' less walking, or a change fewer). A 25-minute walk to a
+        train that gets in after a bus at the corner, say, or after a quick change from
+        the line right outside."""
+        def beats(o: Candidate, c: Candidate) -> bool:
+            extra = 300 * max(0, len(o.rides) - len(c.rides))
+            return (self._leave(o) >= self._leave(c) - 120
+                    and o.arrive + extra <= c.arrive + 60
+                    and self._walk(o) <= self._walk(c)
+                    and (o.arrive + extra < c.arrive - 60
+                         or self._walk(o) < self._walk(c) - 120
+                         or len(o.rides) < len(c.rides)))
+        rivals = list(options) + list(also)
+        return [c for c in options
+                if not any(o is not c and o.of is not c and beats(o, c) for o in rivals)]
 
     @staticmethod
     def _drop_dominated(options: list[Candidate]) -> list[Candidate]:
@@ -868,6 +973,9 @@ class LivePlanner:
 
     def _describe(self, c: Candidate) -> dict:
         legs: list[dict] = []
+        also = defaultdict(list)
+        for i, r in c.also:
+            also[i].append(r)
         first = c.rides[0]
         start_stop = self.stop(first.feed, first.board_stop)
         legs.append({"mode": "walk", "duration_s": c.walk_start_s,
@@ -880,7 +988,10 @@ class LivePlanner:
                     "wait_s": ride.dep_eff - (c.rides[i - 1].arr_eff + walk),
                     "to": _stop_pt(self.stop(ride.feed, ride.board_stop)),
                 })
-            legs.append(self._ride_leg(ride))
+            leg = self._ride_leg(ride)
+            if also.get(i):
+                leg["also"] = [self._also_leg(r) for r in also[i]]
+            legs.append(leg)
         last = c.rides[-1]
         legs.append({"mode": "walk", "duration_s": c.walk_end_s,
                      "from": _stop_pt(self.stop(last.feed, last.alight_stop)),
@@ -902,6 +1013,20 @@ class LivePlanner:
                 isinstance(f, (int, float)) for f in fares) else None),
             "legs": legs,
         }
+
+    def _also_leg(self, r: Ride) -> dict:
+        """Another train between the same two stations: its line and when it leaves."""
+        route = self.db.conn.execute(
+            "SELECT short_name, long_name, color, text_color FROM gtfs_routes "
+            "WHERE feed_id = ? AND route_id = ?", (r.feed, r.route_id)).fetchone()
+        return {"route_id": r.route_id,
+                "route_short_name": route["short_name"] if route else None,
+                "route_long_name": route["long_name"] if route else None,
+                "color": _hex(route["color"] if route else None, "#2b6f77"),
+                "text_color": _hex(route["text_color"] if route else None, "#ffffff"),
+                "headsign": r.headsign, "trip_id": r.trip_id,
+                "board_expected": self._epoch(r.dep_eff),
+                "alight_expected": self._epoch(r.arr_eff), "live": r.live}
 
     def _ride_leg(self, ride: Ride) -> dict:
         route = self.db.conn.execute(

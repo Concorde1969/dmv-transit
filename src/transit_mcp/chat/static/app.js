@@ -75,6 +75,33 @@ function textOn(bg) {
   return (1.05 / (L + 0.05)) >= ((L + 0.05) / (luminance("#1B2621") + 0.05)) ? "#ffffff" : "#1B2621";
 }
 
+// A Metro ride that any of several lines makes (Blue, Orange or Silver through
+// downtown): its own train first, then the other lines' next trains (leg.also).
+function lineChoices(leg) {
+  const seen = new Set(), out = [];
+  for (const l of [leg, ...(leg.also || []).map((a) => ({ ...a, route_type: leg.route_type }))]) {
+    const key = l.route_id || l.route_short_name;
+    if (!seen.has(key)) { seen.add(key); out.push(l); }
+  }
+  return out;
+}
+function linesLabel(leg) {
+  const ls = lineChoices(leg);
+  if (ls.length === 1) return routeLabel(leg);
+  const names = ls.map((l) => routeLabel(l).replace(/ Line$/i, ""));
+  const all = ls.every((l) => / Line$/i.test(routeLabel(l)));
+  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}${all ? " Line" : ""}`;
+}
+// The pills for a ride: one per line it can take (Metro bullets side by side).
+function ridePills(leg) {
+  const ls = lineChoices(leg);
+  if (ls.length === 1) return pill(leg);
+  return `<span class="pill-group" aria-label="${esc(linesLabel(leg))}">${ls.map((l) => {
+    const short = (l.route_short_name || "").trim() || routeLabel(l).slice(0, 2);
+    return `<span class="pill rail bullet-only" style="background:${esc(l.color)};color:${textOn(l.color)}" title="${esc(routeLabel(l))}"><span class="bullet">${esc(short)}</span></span>`;
+  }).join("")}</span>`;
+}
+
 function pill(leg) {
   const style = `background:${esc(leg.color)};color:${textOn(leg.color)}`;
   if (isRail(leg)) {
@@ -256,7 +283,7 @@ function updatePeek() {
   if (opt && state.to) {
     $("peekTitle").textContent = `Leave by ${clock(opt.leave_at)}, arrive ${clock(opt.arrive_at)}`;
     $("peekSub").textContent = opt.walk_only ? `Walk to ${state.to.label}`
-      : `${rides(opt).map(routeLabel).join(", then ")} to ${state.to.label}`;
+      : `${rides(opt).map(linesLabel).join(", then ")} to ${state.to.label}`;
   } else {
     $("peekTitle").textContent = "Where to?";
     $("peekSub").textContent = "Plan a trip or ask a question";
@@ -689,14 +716,15 @@ function startFrom(point) {
   hideSuggestions();
   if (state.to) planTrip(); else toInput.focus();
 }
-// "Clear": the trip leaves the screen (its card, the route and pins on the map, the live
-// times, the link in the address bar) and the search fields are empty again, ready for a
-// new trip. Earlier trips and the conversation stay; "Start over" clears those as well.
+// "Clear": the trip leaves the map (the route and pins, the live times, the link in the
+// address bar) and the search fields are empty again, ready for a new trip. Its card
+// folds into a summary in the chat with "Check again", like an earlier search. "Start
+// over" removes those and the conversation as well.
 function clearTrip({ focus = true } = {}) {
   if (journey.on) endJourney({ restore: false });
   const had = Boolean(state.plan || block);
   stopLive();
-  block?.remove();
+  if (block) freeze(block, { cleared: true });
   block = null; results = null;
   state.plan = null; state.selected = null; state.view = "list"; state.searchId = null;
   state.to = null; state.from = null;
@@ -800,13 +828,14 @@ function newBlock() {
   window.dmvPanel?.lower();
 }
 
-function freeze(el) {
+function freeze(el, { cleared = false } = {}) {
   el.classList.add("past");
   el.querySelector(".trip-clear")?.remove();
   const n = el.plan?.options?.length || 0;
-  const when = el.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const when = (cleared ? new Date() : el.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const body = el.querySelector(".trip-body");
-  body.innerHTML = `<p class="trip-past">${n ? `${plural(n, "way", "ways")} to go` : "No trips found"} at ${esc(when)}.</p>
+  const said = cleared ? "Cleared" : n ? `${plural(n, "way", "ways")} to go` : "No trips found";
+  body.innerHTML = `<p class="trip-past">${said} at ${esc(when)}.</p>
     <button class="btn small quiet" type="button">Check again</button>`;
   body.querySelector("button").addEventListener("click", () => {
     state.from = el.ends.from; state.to = el.ends.to;
@@ -837,7 +866,8 @@ function describe(opt) {
       if (m) parts.push(`walk ${m} min${leg.to ? ` to ${leg.to.name}` : ""}`);
     } else {
       const live = leg.live ? (leg.delay_s >= 60 ? `live, ${mins(leg.delay_s)} min late` : "live") : "scheduled";
-      parts.push(`${leg.agency_name} ${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""} from ${leg.board.name} at ${clock(leg.board.expected)} to ${leg.alight.name} at ${clock(leg.alight.expected)} (${live})`);
+      const also = (leg.also || []).map((a) => `${routeLabel({ ...a, route_type: leg.route_type })} at ${clock(a.board_expected)}`);
+      parts.push(`${leg.agency_name} ${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""} from ${leg.board.name} at ${clock(leg.board.expected)} to ${leg.alight.name} at ${clock(leg.alight.expected)} (${live})${also.length ? `, or ${also.join(", ")}` : ""}`);
     }
   }
   parts.push(`arrive ${clock(opt.arrive_at)}`);
@@ -975,7 +1005,8 @@ function optionCard(opt, i) {
   if (opt.walk_only) return walkCard(opt, i);
   const c = countdown(opt);
   const rs = rides(opt);
-  const pills = rs.map(pill).join(ICONS.chev);
+  const pills = rs.map(ridePills).join(ICONS.chev);
+  const choice = rs.find((l) => l.also?.length);
   const walk = mins(opt.walk_s);
   const longWalk = walkLegs(opt).find((s) => s >= 600);
   const shuttle = shuttleLeg(opt);
@@ -984,7 +1015,7 @@ function optionCard(opt, i) {
   const late = rs.find((l) => l.live && l.delay_s >= 120);
   const tag = opt.live ? `<span class="live-tag">Live</span>` : `<span class="sched-tag">Scheduled</span>`;
   return `<button class="option" type="button" data-i="${i}" aria-pressed="${i === state.selected}"
-      aria-label="Option ${i + 1}: ${c.n === "Now" ? "leave now" : `leave in ${esc(c.n)} minutes, by ${clock(opt.leave_at)}`}. ${esc(rs.map(routeLabel).join(" then "))}. Arrive ${clock(opt.arrive_at)}.">
+      aria-label="Option ${i + 1}: ${c.n === "Now" ? "leave now" : `leave in ${esc(c.n)} minutes, by ${clock(opt.leave_at)}`}. ${esc(rs.map(linesLabel).join(" then "))}. Arrive ${clock(opt.arrive_at)}.">
     <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
     <div class="pills"><span class="walk-mins" aria-label="${walk} minutes walking">${ICONS.walk}${walk} min</span>${ICONS.chev}${pills}</div>
     <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong>, ${mins(opt.duration_s)} min. ${changes}. ${tag}
@@ -993,6 +1024,7 @@ function optionCard(opt, i) {
       ${shuttle ? `<br><span class="walk-note">Includes the free ${esc(shuttle.airport.code)} shuttle</span>` : ""}
       ${longWait ? `<br><span class="wait-note">Includes a ${mins(longWait.wait_s)}-minute wait at ${esc(longWait.to.name)}</span>` : ""}
       ${opt.reports?.length ? `<br><span class="report-note">${ICONS.alert}Rider report, ${esc(ago(opt.reports[0].minutes_ago))}: ${esc(opt.reports[0].summary)}</span>` : ""}
+      ${choice ? `<br><span class="also-note">Any ${esc(linesLabel(choice))} train: ${[choice.board.expected, ...choice.also.map((a) => a.board_expected)].map(clock).join(", ")}</span>` : ""}
       ${opt.fare_estimate != null ? `<br>About $${opt.fare_estimate.toFixed(2)}` : ""}</div>
   </button>`;
 }
@@ -1042,9 +1074,13 @@ function tripSteps(opt) {
       }
     } else {
       const delay = leg.live && leg.delay_s ? (leg.delay_s >= 60 ? `, ${mins(leg.delay_s)} min late` : leg.delay_s <= -60 ? `, ${mins(-leg.delay_s)} min early` : ", on time") : "";
+      const others = leg.also?.length
+        ? `<br>Or any of these: ${leg.also.map((a) => `${esc(routeLabel({ ...a, route_type: leg.route_type }))}${a.headsign ? ` toward ${esc(a.headsign)}` : ""} at <span class="time">${clock(a.board_expected)}</span>`).join(", ")}`
+        : "";
+      const which = leg.also?.length ? ` (${esc(routeLabel(leg))}${leg.headsign ? ` toward ${esc(leg.headsign)}` : ""})` : "";
       steps.push({ cls: "ride", color: leg.color,
-        title: `${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""}`,
-        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>`,
+        title: leg.also?.length ? `${linesLabel(leg)} train` : `${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""}`,
+        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>`,
         html: true });
     }
     steps[steps.length - 1].leg = idx;
@@ -1083,7 +1119,7 @@ function renderDetail(opt) {
   });
   $("askTrip")?.addEventListener("click", () => {
     track("ask_about_trip", { search_id: state.searchId, option_index: state.selected });
-    const desc = rides(opt).map((l) => `${l.agency_name} ${routeLabel(l)} from ${l.board.name} to ${l.alight.name}`).join(", then ");
+    const desc = rides(opt).map((l) => `${l.agency_name} ${linesLabel(l)} from ${l.board.name} to ${l.alight.name}`).join(", then ");
     window.dmvChat?.ask(`I'm about to take ${desc}. How do I pay, and is there anything I should know?`);
   });
   $("backBtn").focus();

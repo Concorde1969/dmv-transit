@@ -31,12 +31,24 @@ def brief_option(opt: dict, tz: ZoneInfo) -> dict:
                 f"{leg['agency_name']} {name} toward {leg['headsign'] or '?'}: board "
                 f"{leg['board']['name']} at {clock(leg['board']['expected'], tz)}"
                 f"{' (live)' if leg['live'] else ' (scheduled)'}, ride {leg['stops']} "
-                f"stops to {leg['alight']['name']}, arrive {clock(leg['alight']['expected'], tz)}")
+                f"stops to {leg['alight']['name']}, arrive {clock(leg['alight']['expected'], tz)}"
+                + _also_words(leg, tz))
     return {"leave_at": clock(opt["leave_at"], tz), "arrive_at": clock(opt["arrive_at"], tz),
             "minutes": round(opt["duration_s"] / 60), "transfers": opt["transfers"],
             "wait_minutes": round(opt["wait_s"] / 60),
             "walk_minutes": round(opt["walk_s"] / 60), "live": opt["live"],
             "fare_estimate": opt["fare_estimate"], "steps": steps}
+
+
+def _also_words(leg: dict, tz: ZoneInfo) -> str:
+    """Other trains between the same two stations ("or the Blue Line toward Franconia-
+    Springfield at 12:37"): any of them makes the same trip."""
+    also = leg.get("also") or []
+    if not also:
+        return ""
+    trains = [f"{a['route_short_name'] or a['route_long_name']} toward "
+              f"{a['headsign'] or '?'} at {clock(a['board_expected'], tz)}" for a in also]
+    return "; any of these also goes: " + ", ".join(trains)
 
 
 def _walk_words(walk: dict | None) -> str:
