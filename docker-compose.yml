@@ -80,6 +80,8 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env (for certificate notices)}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Colorado Connector map at /colorado-connector/ (static files; see deploy/Caddyfile)
+      - ./coco:/srv/coco:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

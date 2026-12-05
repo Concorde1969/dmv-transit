@@ -14,8 +14,8 @@ www.{$SITE_DOMAIN} {
 	}
 
 	# Compress everything except the streamed chat answers (compression buffers them)
-	# and the basemap (already compressed; the map reads it in byte ranges).
-	@compressible not path /api/chat /tiles/*
+	# and the basemaps (already compressed; the maps read them in byte ranges).
+	@compressible not path /api/chat /tiles/* /colorado-connector/data/*.pmtiles
 	encode @compressible zstd gzip
 
 	header {
@@ -29,6 +29,26 @@ www.{$SITE_DOMAIN} {
 		# engine runs its worker from a blob: URL and draws icons into blob:/data: images.
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; worker-src 'self' blob:; child-src blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
+	}
+
+	# Colorado Connector route visualizer: a static page from ./coco (mounted at /srv/coco).
+	# Only the page and its data are served, never the build tools beside them. It uses the
+	# app's /static/map/ engine, fonts and sprites. Its basemap, data/colorado.pmtiles, is
+	# uploaded to the server by hand (it is not in git).
+	redir /colorado-connector /colorado-connector/ 308
+	handle_path /colorado-connector/* {
+		root * /srv/coco
+		@files path / /index.html /app.js /app.css /data/*
+		@basemap path /data/colorado.pmtiles
+		@other not path /data/colorado.pmtiles
+		header @basemap Cache-Control "public, max-age=86400"
+		header @other Cache-Control "no-cache"
+		handle @files {
+			file_server
+		}
+		handle {
+			error 404
+		}
 	}
 
 	# The MCP server for other LLMs (it checks API keys itself).

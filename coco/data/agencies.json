@@ -1,0 +1,199 @@
+[
+ {
+  "name": "Amtrak",
+  "tier": 1,
+  "color": "#1D5A87",
+  "routes": 3,
+  "stops": 9,
+  "modes": [
+   "rail"
+  ],
+  "feeds": [
+   "f-9-amtrak_amtrakcalifornia_amtrakcharteredvehicle"
+  ]
+ },
+ {
+  "name": "Bustang",
+  "tier": 1,
+  "color": "#1B5E20",
+  "routes": 5,
+  "stops": 41,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-denver_rtd_bustang"
+  ]
+ },
+ {
+  "name": "Bustang Outrider",
+  "tier": 1,
+  "color": "#2E7D32",
+  "routes": 7,
+  "stops": 84,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9x-bustang_co_us"
+  ]
+ },
+ {
+  "name": "COLT (Loveland)",
+  "tier": 3,
+  "color": "#2B6CB0",
+  "routes": 7,
+  "stops": 163,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-loveland_transit_co_us"
+  ]
+ },
+ {
+  "name": "City of Fountain Transit",
+  "tier": 3,
+  "color": "#00796B",
+  "routes": 1,
+  "stops": 35,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-cityoffountaintransit_co_us"
+  ]
+ },
+ {
+  "name": "Envida",
+  "tier": 3,
+  "color": "#7B3F98",
+  "routes": 4,
+  "stops": 29,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-dsi_co_us"
+  ]
+ },
+ {
+  "name": "FlixBus",
+  "tier": 1,
+  "color": "#73D700",
+  "routes": 1,
+  "stops": 4,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9-flixbus"
+  ]
+ },
+ {
+  "name": "GET (Greeley-Evans)",
+  "tier": 3,
+  "color": "#1565C0",
+  "routes": 7,
+  "stops": 250,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-greeley_evans_transit"
+  ]
+ },
+ {
+  "name": "Greyhound",
+  "tier": 1,
+  "color": "#0A4F9E",
+  "routes": 7,
+  "stops": 12,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9-flixbus"
+  ]
+ },
+ {
+  "name": "Kimball County Transit",
+  "tier": 3,
+  "color": "#6D4C41",
+  "routes": 1,
+  "stops": 6,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-kimballcountytransit_ne_us"
+  ]
+ },
+ {
+  "name": "Mountain Metro Transit",
+  "tier": 3,
+  "color": "#C8102E",
+  "routes": 32,
+  "stops": 986,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9wvk-mountainmetropolitantransit"
+  ]
+ },
+ {
+  "name": "Pueblo Transit",
+  "tier": 3,
+  "color": "#B5651D",
+  "routes": 13,
+  "stops": 389,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-pueblo_co_us"
+  ]
+ },
+ {
+  "name": "RTD",
+  "tier": 2,
+  "color": "#0076CE",
+  "routes": 131,
+  "stops": 7545,
+  "modes": [
+   "bus",
+   "light_rail",
+   "rail"
+  ],
+  "feeds": [
+   "f-9xj-rtd"
+  ]
+ },
+ {
+  "name": "Transfort",
+  "tier": 3,
+  "color": "#00663E",
+  "routes": 19,
+  "stops": 436,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xj-transfortcityoffortcollins"
+  ]
+ },
+ {
+  "name": "Via Mobility Services",
+  "tier": 3,
+  "color": "#00838F",
+  "routes": 9,
+  "stops": 148,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xj5s-viamobilityservices_co_us"
+  ]
+ }
+]

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Colorado Connector: route visualizer (unofficial)</title>
+<link rel="stylesheet" href="/static/map/vendor/maplibre-gl.css" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<div id="map" aria-label="Map of the proposed Colorado Connector line"></div>
+
+<aside id="panel" aria-labelledby="title">
+  <header>
+    <p class="eyebrow">Front Range Passenger Rail</p>
+    <h1 id="title">Colorado Connector</h1>
+    <p class="sub">The proposed line from Fort Collins to Pueblo, with Trinidad as a future stop, and the transit across Colorado that connects to it.</p>
+    <span class="unofficial">Unofficial</span>
+  </header>
+
+  <ul class="legend" aria-label="Legend">
+    <li><span class="key line"></span>Proposed alignment</li>
+    <li><span class="key line future"></span>Future extension</li>
+    <li><span class="key stop"></span>Station</li>
+    <li><span class="key stop event"></span>Special event station</li>
+  </ul>
+
+  <div class="scroll">
+    <h2 class="section">Stations</h2>
+    <ol id="stations" class="stations" aria-label="Stations, north to south"></ol>
+
+    <div class="section-row">
+      <h2 class="section">Connecting transit <small id="agencyCount"></small></h2>
+      <button type="button" id="allAgencies" class="link">Hide all</button>
+    </div>
+    <ul id="agencies" class="agencies" aria-label="Transit agencies shown on the map"></ul>
+  </div>
+
+  <footer>
+    Station sites from <a href="https://coloradoconnector.com/stations/" target="_blank" rel="noopener">coloradoconnector.com</a>.
+    Routes and stops from each agency's GTFS feed via <a href="https://www.transit.land" target="_blank" rel="noopener">Transitland</a>.
+    Track geometry &copy; <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
+  </footer>
+</aside>
+
+<script src="/static/map/vendor/pmtiles.js"></script>
+<script src="/static/map/vendor/basemaps.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

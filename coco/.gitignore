@@ -1,0 +1,7 @@
+# The site root ignores every data/ folder; this one holds the map's small built files.
+!data/
+data/*.pmtiles
+feeds/
+# Old local copy of the app's map assets (serve.py now uses src/transit_mcp/chat/static)
+static/
+brief/

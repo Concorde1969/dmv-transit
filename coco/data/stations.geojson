@@ -1,0 +1,290 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "fort-collins",
+    "name": "Fort Collins",
+    "city": "Fort Collins",
+    "status": "proposed",
+    "location": "BNSF / Mason Corridor at Drake Rd; platform drawn just north of Drake, by the Drake MAX station",
+    "order": 1,
+    "mile": 0.3
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.079984,
+     40.554337
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "loveland",
+    "name": "Loveland",
+    "city": "Loveland",
+    "status": "proposed",
+    "location": "Railroad Ave between 7th and 8th Streets",
+    "order": 2,
+    "mile": 11.3
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.07613,
+     40.399125
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "longmont",
+    "name": "Longmont",
+    "city": "Longmont",
+    "status": "proposed",
+    "location": "1st & Main: between Coffman St and Main St at 1st Ave",
+    "order": 3,
+    "mile": 28.7
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.103151,
+     40.160328
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "boulder",
+    "name": "Boulder Junction",
+    "city": "Boulder",
+    "status": "proposed",
+    "location": "Boulder Junction at Depot Square, between Pearl Pkwy and Valmont Rd",
+    "order": 4,
+    "mile": 41.1
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.250452,
+     40.024004
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "louisville",
+    "name": "Louisville",
+    "city": "Louisville",
+    "status": "proposed",
+    "location": "BNSF between South St and Short St, east of Front St (DELO)",
+    "order": 5,
+    "mile": 49.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.13064,
+     39.980129
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "broomfield",
+    "name": "Broomfield (116th Ave)",
+    "city": "Broomfield",
+    "status": "proposed",
+    "location": "W 116th Ave at the BNSF; platform drawn just south of 116th",
+    "order": 6,
+    "mile": 55.6
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.078756,
+     39.905936
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "westminster",
+    "name": "Westminster",
+    "city": "Westminster",
+    "status": "proposed",
+    "location": "W 88th Ave & Harlan St, south edge of Downtown Westminster",
+    "order": 7,
+    "mile": 60.1
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.06264,
+     39.855778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "denver",
+    "name": "Denver Union Station",
+    "city": "Denver",
+    "status": "proposed",
+    "location": "Denver Union Station commuter rail platforms",
+    "order": 8,
+    "mile": 69.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.000771,
+     39.753648
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "broncos-stadium",
+    "name": "Broncos Stadium",
+    "city": "Denver",
+    "status": "event",
+    "location": "Burnham Yard, the proposed Broncos stadium site between W 6th and W 13th Aves",
+    "order": 9,
+    "mile": 72.7
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.004876,
+     39.729197
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "south-broadway",
+    "name": "South Broadway",
+    "city": "Denver",
+    "status": "event",
+    "location": "I-25 & S. Broadway, by the RTD station, for Denver Summit FC",
+    "order": 10,
+    "mile": 74.7
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -104.990751,
+     39.701669
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "littleton",
+    "name": "Littleton (Mineral)",
+    "city": "Littleton",
+    "status": "proposed",
+    "location": "Integrated with RTD D Line Littleton-Mineral station at Santa Fe Dr & Mineral Ave",
+    "order": 11,
+    "mile": 83.4
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.024657,
+     39.580093
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "sterling-ranch",
+    "name": "Sterling Ranch",
+    "city": "Douglas County",
+    "status": "proposed",
+    "location": "US-85 (Santa Fe Dr) & Titan Rd; exact platform still under study",
+    "order": 12,
+    "mile": 89.2
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -105.018449,
+     39.505838
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "colorado-springs",
+    "name": "Colorado Springs",
+    "city": "Colorado Springs",
+    "status": "proposed",
+    "location": "East side of the mainline, just south of the U.S. Olympic & Paralympic Museum",
+    "order": 13,
+    "mile": 145.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -104.830828,
+     38.828332
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "pueblo",
+    "name": "Pueblo",
+    "city": "Pueblo",
+    "status": "proposed",
+    "location": "Pueblo Union Depot / historic Baggage Depot",
+    "order": 14,
+    "mile": 189.1
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -104.617665,
+     38.262435
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "trinidad",
+    "name": "Trinidad",
+    "city": "Trinidad",
+    "status": "future",
+    "location": "Existing Amtrak Southwest Chief platform off Commercial St",
+    "order": 15,
+    "mile": 282.3
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -104.508332,
+     37.172303
+    ]
+   }
+  }
+ ]
+}
