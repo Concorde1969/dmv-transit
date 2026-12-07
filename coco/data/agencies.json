@@ -107,7 +107,7 @@
   "name": "Greyhound",
   "tier": 1,
   "color": "#0A4F9E",
-  "routes": 7,
+  "routes": 8,
   "stops": 12,
   "modes": [
    "bus"

@@ -5,3 +5,4 @@ feeds/
 # Old local copy of the app's map assets (serve.py now uses src/transit_mcp/chat/static)
 static/
 brief/
+osm/
