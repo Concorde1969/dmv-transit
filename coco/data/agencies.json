@@ -65,6 +65,32 @@
   ]
  },
  {
+  "name": "Core Transit",
+  "tier": 3,
+  "color": "#5B6770",
+  "routes": 5,
+  "stops": 97,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xh-ecotransit_co_us"
+  ]
+ },
+ {
+  "name": "Durango Transit",
+  "tier": 3,
+  "color": "#290CAD",
+  "routes": 6,
+  "stops": 107,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-durango_transit_co"
+  ]
+ },
+ {
   "name": "Envida",
   "tier": 3,
   "color": "#7B3F98",
@@ -75,6 +101,19 @@
   ],
   "feeds": [
    "f-dsi_co_us"
+  ]
+ },
+ {
+  "name": "Estes Transit",
+  "tier": 3,
+  "color": "#5B6770",
+  "routes": 5,
+  "stops": 54,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-estestransit_co_us"
   ]
  },
  {
@@ -117,6 +156,19 @@
   ]
  },
  {
+  "name": "Home James",
+  "tier": 3,
+  "color": "#00BEFD",
+  "routes": 1,
+  "stops": 91,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-homejames_co_us"
+  ]
+ },
+ {
   "name": "Kimball County Transit",
   "tier": 3,
   "color": "#6D4C41",
@@ -127,6 +179,19 @@
   ],
   "feeds": [
    "f-kimballcountytransit_ne_us"
+  ]
+ },
+ {
+  "name": "Mountain Express Transit",
+  "tier": 3,
+  "color": "#3498DB",
+  "routes": 3,
+  "stops": 33,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-archuleta_county"
   ]
  },
  {
@@ -143,6 +208,32 @@
   ]
  },
  {
+  "name": "NECALG",
+  "tier": 3,
+  "color": "#0066FF",
+  "routes": 2,
+  "stops": 17,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-northeastern_colorado_association_of_local_governments"
+  ]
+ },
+ {
+  "name": "Prairie Express Transit",
+  "tier": 3,
+  "color": "#4654FF",
+  "routes": 1,
+  "stops": 17,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-prairieexpress_co_us"
+  ]
+ },
+ {
   "name": "Pueblo Transit",
   "tier": 3,
   "color": "#B5651D",
@@ -153,6 +244,19 @@
   ],
   "feeds": [
    "f-pueblo_co_us"
+  ]
+ },
+ {
+  "name": "RFTA",
+  "tier": 3,
+  "color": "#E5A923",
+  "routes": 19,
+  "stops": 212,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9wg-rfta"
   ]
  },
  {
@@ -171,6 +275,84 @@
   ]
  },
  {
+  "name": "Road Runner Transit",
+  "tier": 3,
+  "color": "#A4541C",
+  "routes": 1,
+  "stops": 22,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-roadrunnertransit_co_us"
+  ]
+ },
+ {
+  "name": "Rocky Mountain National Park Shuttles",
+  "tier": 3,
+  "color": "#672A8E",
+  "routes": 3,
+  "stops": 12,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xhv-nps_romo_shuttles"
+  ]
+ },
+ {
+  "name": "Steamboat Springs Transit",
+  "tier": 3,
+  "color": "#EC008D",
+  "routes": 10,
+  "stops": 100,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-steamboatsprings_co_us"
+  ]
+ },
+ {
+  "name": "Summit Stage",
+  "tier": 3,
+  "color": "#0E79C2",
+  "routes": 13,
+  "stops": 145,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-summitstage_co_us"
+  ]
+ },
+ {
+  "name": "The SLV Freedom Company",
+  "tier": 3,
+  "color": "#0000FF",
+  "routes": 1,
+  "stops": 23,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-slv_freedom_company"
+  ]
+ },
+ {
+  "name": "Town of Winter Park",
+  "tier": 3,
+  "color": "#0005A1",
+  "routes": 11,
+  "stops": 126,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xhg-winterpark_co_us"
+  ]
+ },
+ {
   "name": "Transfort",
   "tier": 3,
   "color": "#00663E",
@@ -184,6 +366,19 @@
   ]
  },
  {
+  "name": "Vail Transit",
+  "tier": 3,
+  "color": "#4B9E3B",
+  "routes": 9,
+  "stops": 101,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-9xh3-vailtransit"
+  ]
+ },
+ {
   "name": "Via Mobility Services",
   "tier": 3,
   "color": "#00838F",
@@ -194,6 +389,19 @@
   ],
   "feeds": [
    "f-9xj5s-viamobilityservices_co_us"
+  ]
+ },
+ {
+  "name": "Yellow Zone",
+  "tier": 3,
+  "color": "#5B6770",
+  "routes": 1,
+  "stops": 45,
+  "modes": [
+   "bus"
+  ],
+  "feeds": [
+   "f-steamboatsprings_co_us"
   ]
  }
 ]

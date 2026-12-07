@@ -64,7 +64,7 @@ AGENCY_COLORS = {
     "Colorado Department of Transportation": "#1B5E20", "Envida": "#7B3F98",
     "Via Mobility Services": "#00838F", "Gallop": "#1565C0", "Kimball County Transit Service": "#6D4C41",
     "City of Fountain Transit": "#00796B", "Amtrak": "#1D5A87", "FlixBus-us": "#73D700",
-    "Greyhound-us": "#0A4F9E",
+    "Greyhound-us": "#0A4F9E", "Road Runner Transit": "#A4541C",
 }
 DEFAULT_COLOR = "#5B6770"
 # Drawn and listed first; their stops show from statewide zoom. 1 intercity, 2 rail, 3 local bus.
@@ -86,7 +86,8 @@ def read(zf: zipfile.ZipFile, name: str):
 # Feed agency names as riders know them.
 DISPLAY = {"Regional Transportation District": "RTD", "Colorado Department of Transportation": "Bustang",
            "FlixBus-us": "FlixBus", "Greyhound-us": "Greyhound", "COLT": "COLT (Loveland)",
-           "Gallop": "GET (Greeley-Evans)", "Kimball County Transit Service": "Kimball County Transit"}
+           "Gallop": "GET (Greeley-Evans)", "Kimball County Transit Service": "Kimball County Transit",
+           "NECALG (Northeastern Colorado Association of Local Governments)": "NECALG"}
 
 
 def luminance(hexcolor: str) -> float:

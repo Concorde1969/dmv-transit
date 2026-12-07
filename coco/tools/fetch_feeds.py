@@ -35,6 +35,22 @@ FEEDS = [
     "f-cityoffountaintransit~co~us",
     "f-9-amtrak~amtrakcalifornia~amtrakcharteredvehicle",
     "f-9-flixbus",
+    # Smaller local and mountain systems
+    "f-northeastern~colorado~association~of~local~governments",
+    "f-prairieexpress~co~us",
+    "f-slv~freedom~company",
+    "f-steamboatsprings~co~us",
+    "f-9xh3-vailtransit",
+    "f-archuleta~county",
+    "f-durango~transit~co",
+    "f-roadrunnertransit~co~us",
+    "f-9xhv-nps~romo~shuttles",
+    "f-estestransit~co~us",
+    "f-homejames~co~us",
+    "f-9wg-rfta",
+    "f-9xhg-winterpark~co~us",
+    "f-9xh-ecotransit~co~us",
+    "f-summitstage~co~us",
 ]
 OUT = Path(__file__).resolve().parents[1] / "feeds"
 
