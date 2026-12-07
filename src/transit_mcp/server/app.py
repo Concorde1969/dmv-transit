@@ -26,7 +26,9 @@ _INSTRUCTIONS = """\
 This server answers questions about riding public transit in the Washington, DC region:
 WMATA (Metrorail + Metrobus) plus the complementary systems — VRE commuter rail,
 Virginia Breeze intercity coach, and the Fairfax Connector, ART, DASH, CUE, Loudoun,
-and OmniRide bus networks. WMATA data comes from wmata.com + the WMATA API; the other
+and OmniRide bus networks, Maryland's MTA and MARC, Ride On (Montgomery County), GoPGC
+(Prince George's County, formerly TheBus), VanGO (Charles County), Anne Arundel County
+Transit, and intercity coaches including Washington Deluxe. WMATA data comes from wmata.com + the WMATA API; the other
 agencies come from their GTFS feeds plus scraped fare pages. All data is cached locally.
 This is an independent, UNOFFICIAL tool — it is not affiliated with, endorsed by, or
 operated by WMATA or any other transit agency.

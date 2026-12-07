@@ -1,0 +1,46 @@
+slug = "gopgc"
+name = "GoPGC (Prince George's County Transit, formerly TheBus)"
+mode = "bus"
+
+[profile]
+display_name = "GoPGC"
+role = """\
+  Prince George's County's own bus network (formerly TheBus), with P-numbered routes \
+  across the county; Sunday service on designated routes."""
+strengths = """\
+  Free to ride since June 30, 2025 for everyone — adults, seniors, riders with \
+  disabilities and youth. Live bus times."""
+weaknesses = """\
+  Buses run about 6:00 a.m. to 8:00 p.m. (varies by route). No service on New Year's \
+  Day, Independence Day, Labor Day, Thanksgiving Day and Christmas Day."""
+service_area = "Prince George's County, Maryland."
+frequency_tier = "infrequent"
+
+[fares]
+base_fare = 0.0
+reduced_fare = 0.0
+payment_methods = ["No fare — all county-operated buses in Prince George's County are free. Just board."]
+where_to_buy = ["Nothing to buy for GoPGC."]
+transfer_policy = "GoPGC is free, so there is nothing to transfer."
+fare_page_url = "https://www.princegeorgescountymd.gov/departments-offices/public-works-transportation/metro-and-transportation/gopgc/fares-rules"
+notes = """\
+  All county-operated transit in Prince George's County has been free to ride since \
+  June 30, 2025. GoPGC call center: (301) 324-2877. (The county's site blocks \
+  automated readers, so this summary is from its Fares & Rules page, read in a browser \
+  on 2026-12-07.)"""
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-dqc-thebusofprincegeorgescounty"
+# Live departures: Transitland merges this GTFS-realtime feed (Swiftly) into departures.
+transitland_rt_id = "f-dqc-thebusofprincegeorgescounty~rt"
+url = "https://gtfs.remix.com/prince_georges_county_md_us.zip"
+
+# Live service alerts (Swiftly GTFS-realtime). Needs a Swiftly API key in
+# SWIFTLY_API_KEY; skipped until one is set.
+[[sources]]
+type = "gtfs_rt_alerts"
+transitland_id = "f-dqc-thebusofprincegeorgescounty~rt~alerts"
+url = "https://api.goswift.ly/real-time/prince-george-thebus/gtfs-rt-alerts"
+auth_env = "SWIFTLY_API_KEY"

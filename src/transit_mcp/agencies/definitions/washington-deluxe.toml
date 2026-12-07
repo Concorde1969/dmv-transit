@@ -1,0 +1,34 @@
+slug = "washington-deluxe"
+name = "Washington Deluxe"
+mode = "intercity_bus"
+
+[profile]
+role = """\
+  Express coaches between Washington, DC and New York every day. In the DMV, board at \
+  Dupont Circle (1729 Connecticut Ave NW) or Bethesda (7101 Wisconsin Ave); buses from \
+  New York also stop at Rosslyn (1101 Wilson Blvd). New York stops: Penn Station \
+  (across from 320 W 31st St), Chinatown (72 Allen St) and Brooklyn (40 Empire Blvd)."""
+strengths = "WiFi and power outlets on most coaches; Elite coaches on some departures."
+service_area = "Washington, DC area to New York City."
+frequency_tier = "intercity"
+
+[fares]
+payment_methods = ["Book online at washny.com; the ticket comes by email."]
+where_to_buy = ["washny.com", "Phone: 718-387-7523"]
+fare_page_url = "https://www.washny.com/dc-to-nyc-bus.php"
+notes = "Prices vary by bus and date: pick a date on washny.com to see each bus and its price."
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-washington~deluxe"
+url = "https://www.washny.com/washington-deluxe-gtfs.zip"
+
+# Fares and booking (never routes or schedules).
+[[sources]]
+type = "web_pages"
+pages = [
+  { url = "https://www.washny.com/dc-to-nyc-bus.php", category = "fares" },
+  { url = "https://www.washny.com/nyc-to-dc-bus.php", category = "fares" },
+  { url = "https://www.washny.com/faqs.php", category = "payment" },
+]

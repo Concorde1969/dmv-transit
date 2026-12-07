@@ -1,0 +1,37 @@
+slug = "ride-on"
+name = "Ride On (Montgomery County Transit)"
+mode = "bus"
+
+[profile]
+role = """\
+  Montgomery County's own bus network: over 80 routes across the county, plus Ride On \
+  extRa limited-stop buses, Flash bus rapid transit and Ride On Flex on-demand zones."""
+strengths = """\
+  Fare-free since June 29, 2025 on Ride On, extRa, Flex and Flash buses — just board."""
+service_area = "Montgomery County, Maryland."
+frequency_tier = "frequent"
+
+[fares]
+base_fare = 0.0
+reduced_fare = 0.0
+payment_methods = ["No fare — Ride On, Ride On extRa, Ride On Flex and Flash buses are free. Just board."]
+where_to_buy = ["Nothing to buy for Ride On."]
+transfer_policy = """\
+  Ride On is free, so there is nothing to transfer. Transfers to and from Metrobus and \
+  Metrorail use a SmarTrip card, within 2 hours."""
+fare_page_url = "https://www.montgomerycountymd.gov/department-transportation/ride-montgomery-county/fares-ride"
+notes = "Zero fares on Ride On, Ride On extRa, Ride On Flex and Flash buses since June 29, 2025."
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-dqcn-montgomerycountymdrideon"
+url = "https://www.montgomerycountymd.gov/DOT-Transit/Resources/Files/GTFS/RideOnGTFS.zip"
+
+# Fares and service changes (never routes or schedules).
+[[sources]]
+type = "web_pages"
+pages = [
+  { url = "https://www.montgomerycountymd.gov/department-transportation/ride-montgomery-county/fares-ride", category = "fares" },
+  { url = "https://www.montgomerycountymd.gov/department-transportation/ride-montgomery-county/delays-detours-news", category = "alerts" },
+]

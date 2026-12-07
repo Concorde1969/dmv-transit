@@ -1,0 +1,30 @@
+slug = "vango"
+name = "VanGO (Charles County Public Transit)"
+mode = "bus"
+
+[profile]
+role = """\
+  Charles County's bus system: 17 routes across the county (Waldorf, La Plata, Indian \
+  Head, Bryans Road and more), connecting to Calvert, St. Mary's and Prince George's \
+  County transit."""
+strengths = "Live bus tracking in the TripShot app."
+service_area = "Charles County, Maryland."
+connects_to = [
+  "Prince George's County GoPGC (Brandywine Connector at Brandywine Crossing)",
+  "Calvert and St. Mary's County transit (Charlotte Hall transfer point)",
+]
+frequency_tier = "infrequent"
+
+[fares]
+mobile_app_name = "TripShot"
+fare_page_url = "https://www.charlescountymd.gov/services/transportation/vango-public-transportation"
+notes = """\
+  VanGO's fares are in its transit guide on the Charles County site. Customer service: \
+  301-645-0642; route information: 301-609-7917. (The county's site blocks automated \
+  readers, so this summary is from its VanGO pages, read in a browser on 2026-12-07.)"""
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-dqc7-charlescountyvango"
+url = "https://charlescounty.tripshot.com/v1/gtfs/feed/VanGO"

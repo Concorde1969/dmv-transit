@@ -20,6 +20,8 @@ BUILTIN = {"wmata", "metrobus", "vre", "fairfax-connector", "art", "dash", "cue"
            "mta-md-bus", "mta-md-commuter-bus", "mta-md-metro", "mta-md-light-rail",
            "marc", "annapolis-transit", "harbor-connector", "potomac-valley",
            "intercity-bus", "flixbus", "amtrak",
+           # Maryland county buses and Washington Deluxe (added 2026-12-07)
+           "ride-on", "gopgc", "vango", "anne-arundel-transit", "washington-deluxe",
            # airport shuttles
            "dulles-shuttles", "charm-city-circulator"}
 

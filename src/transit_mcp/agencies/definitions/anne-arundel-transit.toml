@@ -1,0 +1,36 @@
+slug = "anne-arundel-transit"
+name = "Anne Arundel County Transit"
+mode = "bus"
+
+[profile]
+role = """\
+  Anne Arundel County's bus routes: BWI Express (Annapolis Mall – BWI), 201 \
+  (Arundel Mills – Pasadena), 202 (Arundel Mills – Odenton), 203 (Glen Burnie – \
+  Parole), 204 (Brooklyn Park), 205 (Odenton – Parole), 207 (Parole), 209 (Fort Meade \
+  Shuttle) and New Carrollton (Annapolis Mall – New Carrollton)."""
+strengths = "All routes are fare-free. Live bus locations in the Passio GO app."
+service_area = "Anne Arundel County, Maryland."
+frequency_tier = "infrequent"
+
+[fares]
+base_fare = 0.0
+reduced_fare = 0.0
+payment_methods = ["No fare — all Anne Arundel County Transit routes are free. Just board."]
+where_to_buy = ["Nothing to buy."]
+mobile_app_name = "Passio GO"
+fare_page_url = "https://www.aacounty.org/transportation/transit"
+notes = "All routes are fare-free. Paratransit: the Anne Arundel Transit (Spare) app or 410-222-0022."
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-anne~arundel~county"
+url = "https://passio3.com/AnneC/passioTransit/gtfs/google_transit.zip"
+
+# Fares, how to ride, and service notices (never routes or schedules).
+[[sources]]
+type = "web_pages"
+pages = [
+  { url = "https://www.aacounty.org/transportation/transit", category = "fares" },
+  { url = "https://www.aacounty.org/transportation/transit/how-ride", category = "payment" },
+]
