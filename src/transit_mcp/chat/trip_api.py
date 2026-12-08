@@ -134,7 +134,8 @@ class WalkLeg(BaseModel):
 
 
 class WalksBody(BaseModel):
-    walks: list[WalkLeg] = Field(max_length=4)
+    # Up to 8: a bikeshare trip with two rides has five walk/bike legs.
+    walks: list[WalkLeg] = Field(max_length=8)
 
 
 def agency_info(settings) -> dict[str, dict]:

@@ -560,7 +560,7 @@ function loadWalks(opt) {
     body: JSON.stringify({ walks: asks }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   walkRequests.set(opt, req);
   req.then((data) => {
-    if (!data?.walks) return;
+    if (!data?.walks) { walkRequests.delete(opt); return; }   // busy or failed: try again next look
     data.walks.forEach((w, k) => { if (w) applyWalk(opt, at[k], w, data.attribution); });
     if (state.plan !== plan) return;               // the rider has searched again
     if (plan.options[state.selected] === opt) drawPlan(false);
