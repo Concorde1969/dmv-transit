@@ -427,6 +427,33 @@ details.trace summary { cursor: pointer; }
 
 .account-btn svg { color: var(--brand); }
 .ask-btn[hidden] { display: none; }
+/* Other ways to travel: the rider's own bike, Capital Bikeshare, a drive to park & ride. */
+.modes { margin-top: 10px; }
+.modes-label { display: block; font-size: 14px; font-weight: 650; color: var(--ink-2); margin: 0 0 6px 2px; }
+.modes-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
+.mode-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px;
+  padding: 0 14px 0 11px; border-radius: 999px; border: 2px solid var(--rule); background: #fff;
+  font: inherit; font-weight: 650; font-size: 15.5px; color: var(--ink); cursor: pointer;
+}
+.mode-chip .mode-icon { display: inline-flex; color: var(--ink-3); }
+.mode-chip:hover { border-color: var(--action); }
+.mode-chip[aria-pressed="true"] { border-color: var(--action); background: var(--live-tint); }
+.mode-chip[aria-pressed="true"] .mode-icon { color: var(--action); }
+.mode-chip[aria-pressed="true"]::after {
+  content: ""; width: 7px; height: 12px; margin: -3px 2px 0 2px; border: solid var(--action);
+  border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+}
+.mode-mins { color: var(--c); font-weight: 700; }
+.mode-mins svg { color: var(--c); }
+.mode-note, .bike-note { color: var(--ink-2); font-weight: 600; }
+.mode-note svg, .bike-note svg { vertical-align: -3px; margin-right: 5px; color: var(--action); }
+.modes-status { display: flex; align-items: center; gap: 8px; }
+.modes-status svg { color: var(--action); animation: modes-pulse 1.4s ease-in-out infinite; }
+.modes-wait { margin: 10px 0 0; }
+@keyframes modes-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .modes-status svg { animation: none; } }
+
 .quick { margin-top: 10px; }
 .quick[hidden] { display: none; }
 .quick-label { display: block; font-size: 14px; font-weight: 650; color: var(--ink-2); margin: 0 0 6px 2px; }

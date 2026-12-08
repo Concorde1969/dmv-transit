@@ -131,6 +131,14 @@
     </div>
     <ul class="suggest" id="suggest" role="listbox" aria-label="Places" hidden></ul>
     <div class="quick" id="quickPlaces" hidden></div>
+    <div class="modes" id="modeRow" role="group" aria-labelledby="modesLabel">
+      <span class="modes-label" id="modesLabel">Also show trips with</span>
+      <div class="modes-row">
+        <button class="mode-chip" type="button" data-mode="bike" aria-pressed="false"><span class="mode-icon"></span>My bike</button>
+        <button class="mode-chip" type="button" data-mode="bikeshare" aria-pressed="false"><span class="mode-icon"></span>Capital Bikeshare</button>
+        <button class="mode-chip" type="button" data-mode="drive" aria-pressed="false"><span class="mode-icon"></span>Drive to park &amp; ride</button>
+      </div>
+    </div>
   </form>
 
   <div class="thread" id="thread" role="log" aria-label="Your trips and the assistant's answers">

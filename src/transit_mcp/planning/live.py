@@ -84,6 +84,12 @@ class NearStop:
     walk_s: int                   # time to or from the stop, including an airport shuttle
     link: AirportLink | None = None   # reached through an airport's shuttle or walkway
     link_s: int = 0               # the part of walk_s spent waiting for and on a shuttle
+    # Reached some other way than walking (planning/access.py): the legs between the
+    # rider's start or end and the stop (bike, bikeshare, drive, walk), adding up to
+    # walk_s, and what they count for in the ranking (walking counts double there).
+    legs: list[dict] | None = None
+    extra_s: int | None = None
+    access: str = "walk"          # walk | bike | bikeshare | drive
 
 
 @dataclass
@@ -197,12 +203,16 @@ class LivePlanner:
         self._services: dict[tuple[str, date], set[str]] = {}
         self._stop_cache: dict[tuple[str, str], dict] = {}
         self._trip_calls: dict[tuple[str, str], list[Call]] = {}
+        self._calls_cache: dict[tuple[str, str], tuple[int, int, list[Call]]] = {}
         self._boardings: dict[str, list[Call]] = {}
         self._links: dict[str, dict[tuple[str, str], NearStop]] = {"origin": {},
                                                                     "destination": {}}
         self._route_types: dict[tuple[str, str], int] = {}
         self._down: list[tuple[Call, Call, int]] = []
         self._up: dict[tuple[str, str], list[tuple[Call, Call, int]]] = {}
+        self._near: dict[str, dict[tuple[str, str], NearStop]] = {"origin": {},
+                                                                   "destination": {}}
+        self._ride_ok = None
         self.live_calls = 0
 
     # -- reference data ----------------------------------------------------------------
@@ -306,7 +316,31 @@ class LivePlanner:
     def calls_at(self, feed: str, stop_ids: list[str],
                  dep_range: tuple[int, int] | None = None) -> list[Call]:
         """Calls at these stops today (incl. yesterday's after-midnight trips), optionally
-        only those departing within ``dep_range`` (seconds since midnight)."""
+        only those departing within ``dep_range`` (seconds since midnight). Kept per stop
+        for the search: searching again from other start stops (by bike, say) asks for
+        the same stops' departures again."""
+        if not stop_ids or dep_range is None:
+            return self._calls_at(feed, stop_ids, dep_range)
+        lo, hi = dep_range
+        out, missing = [], []
+        for sid in dict.fromkeys(stop_ids):
+            hit = self._calls_cache.get((feed, sid))
+            if hit and hit[0] <= lo and hi <= hit[1]:
+                out.extend(c for c in hit[2] if lo <= c.dep <= hi)
+            else:
+                missing.append(sid)
+        if missing:
+            wide = (lo, hi + 3600)        # a little more: a later search may ask for it
+            found: dict[str, list[Call]] = defaultdict(list)
+            for c in self._calls_at(feed, missing, wide):
+                found[c.stop_id].append(c)
+            for sid in missing:
+                self._calls_cache[(feed, sid)] = (*wide, found[sid])
+                out.extend(c for c in found[sid] if lo <= c.dep <= hi)
+        return out
+
+    def _calls_at(self, feed: str, stop_ids: list[str],
+                  dep_range: tuple[int, int] | None = None) -> list[Call]:
         if not stop_ids:
             return []
         today = self.services(feed, self.today)
@@ -382,11 +416,48 @@ class LivePlanner:
                            r["shape_id"])
 
     # -- search ----------------------------------------------------------------------------
+    def _start_run(self, o_stops: list[NearStop], d_stops: list[NearStop],
+                   ride_ok=None) -> None:
+        """Search state for one way of reaching the stops (the timetable caches stay)."""
+        self._boardings = {}
+        self._down, self._up = [], {}
+        self._near = {"origin": {(s.feed, s.stop_id): s for s in o_stops},
+                      "destination": {(s.feed, s.stop_id): s for s in d_stops}}
+        self._ride_ok = ride_ok
+
+    def plan_access(self, origin: Point, destination: Point, o_stops: list[NearStop],
+                    d_stops: list[NearStop], *, ride_ok=None, keep=None,
+                    max_options: int = 3) -> list[dict]:
+        """Options for another way of reaching the stops (bike, bikeshare, drive; see
+        planning/access.py): the same search as :meth:`plan`, from these start and end
+        stops. ``ride_ok(ride)`` says whether a ride may be taken (a bike on board, say);
+        ``keep(candidate)`` whether an option belongs to this way of travelling."""
+        if not o_stops or not d_stops:
+            return []
+        self._origin, self._destination = origin, destination
+        for end, stops in (("origin", o_stops), ("destination", d_stops)):
+            self._links[end] = {(s.feed, s.stop_id): s for s in stops if s.link}
+        self._start_run(o_stops, d_stops, ride_ok)
+        direct = self._direct(o_stops, d_stops)
+        transfers = self._one_transfer(o_stops, d_stops)
+        cands = [c for c in direct + transfers if keep is None or keep(c)]
+        saved = self.cfg.max_options
+        self.cfg.max_options = max_options
+        try:
+            good = self._choose(cands)
+            if not good and self.cfg.max_transfers >= 2:
+                good = self._choose([c for c in self._two_transfer()
+                                     if keep is None or keep(c)])
+            return [self._describe(c) for c in good]
+        finally:
+            self.cfg.max_options = saved
+
     def plan(self, origin: Point, destination: Point) -> dict:
         o_stops = self.stops_near(origin, "origin")
         d_stops = self.stops_near(destination, "destination")
         self.ends = {"origin": o_stops, "destination": d_stops}   # for the search log
         self._origin, self._destination = origin, destination
+        self._start_run(o_stops, d_stops)
         base = {"origin": _pt(origin), "destination": _pt(destination),
                 "now": self.midnight_epoch + self.now_s,
                 "window_min": self.cfg.window_s // 60,
@@ -541,8 +612,9 @@ class LivePlanner:
                 for a in trips[b.trip_id]:
                     if (a.stop_id in d_walk and a.seq > b.seq
                             and 0 < a.arr - b.dep <= self.cfg.max_ride_s):
-                        out.append(Candidate(
-                            [_ride(b, a)], o_walk[b.stop_id], d_walk[a.stop_id]))
+                        cand = Candidate([_ride(b, a)], o_walk[b.stop_id], d_walk[a.stop_id])
+                        if self._rides_ok(cand):
+                            out.append(cand)
         return out
 
     def _one_transfer(self, o_stops, d_stops) -> list[Candidate]:
@@ -603,9 +675,11 @@ class LivePlanner:
                     continue
                 slack = y.dep - (x.arr + walk)
                 if self.cfg.min_transfer_s <= slack <= self.cfg.max_wait_s + 300:
+                    cand = Candidate([_ride(b, x), _ride(y, a)], walk_start, walk_end, [walk])
+                    if not self._rides_ok(cand):
+                        continue
                     taken.add(route)
-                    out.append(Candidate([_ride(b, x), _ride(y, a)], walk_start, walk_end,
-                                         [walk]))
+                    out.append(cand)
         return out
 
     def _two_transfer(self) -> list[Candidate]:
@@ -702,10 +776,12 @@ class LivePlanner:
                                 continue
                             if slack > max_wait:
                                 break
+                            cand = Candidate([_ride(b, x), _ride(m, y), _ride(c, a)],
+                                             walk_start, walk_end, [walk1, walk2])
+                            if not self._rides_ok(cand):
+                                continue
                             taken.add(route)
-                            out.append(Candidate(
-                                [_ride(b, x), _ride(m, y), _ride(c, a)], walk_start,
-                                walk_end, [walk1, walk2]))
+                            out.append(cand)
         return out
 
     def _stops_around(self, keys: list[tuple[str, str]]
@@ -819,12 +895,31 @@ class LivePlanner:
         return sum(s.link_s for s in (self._link(c, "origin"), self._link(c, "destination"))
                    if s)
 
+    def _rides_ok(self, c: Candidate) -> bool:
+        return self._ride_ok is None or all(self._ride_ok(r) for r in c.rides)
+
+    def _end_stop(self, c: Candidate, end: str) -> NearStop | None:
+        ride = c.rides[0] if end == "origin" else c.rides[-1]
+        stop = ride.board_stop if end == "origin" else ride.alight_stop
+        return self._near[end].get((ride.feed, stop))
+
+    def _extra(self, c: Candidate, end: str) -> int:
+        """What getting to the first stop (or from the last) counts for in the ranking
+        on top of the time: the walk (an airport shuttle ride isn't walking), or what
+        another way of getting there says."""
+        s = self._end_stop(c, end)
+        if s is not None and s.extra_s is not None:
+            return s.extra_s
+        walk = c.walk_start_s if end == "origin" else c.walk_end_s
+        link = self._link(c, end)
+        return walk - (link.link_s if link is not None else 0)
+
     def _score(self, c: Candidate) -> int:
         # Earliest arrival, with each transfer counted as 5 extra minutes and walking
         # counted twice (riders would rather wait than walk far; an airport shuttle
         # ride isn't walking).
-        return (c.arrive + 300 * (len(c.rides) - 1) + c.walk_start_s + c.walk_end_s
-                - self._shuttle_s(c))
+        return (c.arrive + 300 * (len(c.rides) - 1) + self._extra(c, "origin")
+                + self._extra(c, "destination"))
 
     def _route_type(self, feed: str, route_id: str) -> int:
         key = (feed, route_id)
@@ -900,7 +995,8 @@ class LivePlanner:
         return c.rides[0].dep_eff - c.walk_start_s
 
     def _walk(self, c: Candidate) -> int:
-        return c.walk_start_s + c.walk_end_s + sum(c.transfer_walk_s) - self._shuttle_s(c)
+        return (self._extra(c, "origin") + self._extra(c, "destination")
+                + sum(c.transfer_walk_s))
 
     def _also(self, chosen: Candidate, group: list[Candidate], most: int = 3
               ) -> list[tuple[int, Candidate]]:
@@ -1002,8 +1098,13 @@ class LivePlanner:
             also[i].append(r)
         first = c.rides[0]
         start_stop = self.stop(first.feed, first.board_stop)
-        legs.append({"mode": "walk", "duration_s": c.walk_start_s,
-                     "to": _stop_pt(start_stop), **_airport(self._link(c, "origin"), "origin")})
+        start = self._end_stop(c, "origin")
+        if start is not None and start.legs:
+            legs.extend(dict(leg) for leg in start.legs)
+        else:
+            legs.append({"mode": "walk", "duration_s": c.walk_start_s,
+                         "to": _stop_pt(start_stop),
+                         **_airport(self._link(c, "origin"), "origin")})
         for i, ride in enumerate(c.rides):
             if i:
                 walk = c.transfer_walk_s[i - 1]
@@ -1017,11 +1118,23 @@ class LivePlanner:
                 leg["also"] = [self._also_leg(r) for r in also[i]]
             legs.append(leg)
         last = c.rides[-1]
-        legs.append({"mode": "walk", "duration_s": c.walk_end_s,
-                     "from": _stop_pt(self.stop(last.feed, last.alight_stop)),
-                     **_airport(self._link(c, "destination"), "destination")})
+        end = self._end_stop(c, "destination")
+        if end is not None and end.legs:
+            legs.extend(dict(leg) for leg in end.legs)
+        else:
+            legs.append({"mode": "walk", "duration_s": c.walk_end_s,
+                         "from": _stop_pt(self.stop(last.feed, last.alight_stop)),
+                         **_airport(self._link(c, "destination"), "destination")})
+        if self._ride_ok is not None and hasattr(self._ride_ok, "describe"):
+            for leg in legs:          # how to bring the bike on each ride
+                if leg["mode"] == "ride":
+                    leg["bike"] = self._ride_ok.describe(leg["agency"])
         leave = first.dep_eff - c.walk_start_s
         fares = [leg.get("fare") for leg in legs if leg["mode"] == "ride"]
+        walked = sum(leg["duration_s"] for leg in legs if leg["mode"] == "walk"
+                     and not leg.get("airport"))
+        walked += sum(leg["duration_s"] - leg["airport"].get("shuttle_s", 0)
+                      for leg in legs if leg["mode"] == "walk" and leg.get("airport"))
         return {
             "id": "|".join(f"{r.feed}:{r.trip_id}" for r in c.rides),
             "leave_at": self._epoch(leave),
@@ -1029,8 +1142,9 @@ class LivePlanner:
             "arrive_at": self._epoch(c.arrive),
             "duration_s": c.arrive - (self.now_s if leave < self.now_s else leave),
             "wait_s": first.dep_eff - (self.now_s + c.walk_start_s),
-            "walk_s": (c.walk_start_s + c.walk_end_s + sum(c.transfer_walk_s)
-                       - self._shuttle_s(c)),
+            "walk_s": walked,
+            "access": {"origin": start.access if start else "walk",
+                       "destination": end.access if end else "walk"},
             "transfers": len(c.rides) - 1,
             "live": any(r.live for r in c.rides),
             "fare_estimate": (round(sum(fares), 2) if fares and all(

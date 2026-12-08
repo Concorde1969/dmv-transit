@@ -157,6 +157,23 @@ class Settings(BaseSettings):
     trip_max_live_calls: int = Field(default=6, alias="TRIP_MAX_LIVE_CALLS")
     trip_rate_per_minute: int = Field(default=10, alias="TRIP_RATE_PER_MINUTE")
     trip_rate_per_day: int = Field(default=200, alias="TRIP_RATE_PER_DAY")
+    # Other ways to start or finish a trip (planning/access.py), offered when the rider
+    # asks: their own bike (parked at the stop, or brought on board), Capital Bikeshare,
+    # or driving to a park & ride lot. Bike riding, alone or with transit, is capped at
+    # TRIP_BIKE_MAX_MIN; driving to a lot at TRIP_DRIVE_MAX_MIN.
+    trip_bike_max_min: int = Field(default=15, alias="TRIP_BIKE_MAX_MIN")
+    trip_bike_m_per_min: float = Field(default=200.0, alias="TRIP_BIKE_M_PER_MIN")  # 12 km/h
+    trip_drive_max_min: int = Field(default=20, alias="TRIP_DRIVE_MAX_MIN")
+    trip_drive_m_per_min: float = Field(default=500.0, alias="TRIP_DRIVE_M_PER_MIN")  # 30 km/h
+    # Capital Bikeshare's GBFS feed (stations and live bikes and docks).
+    bikeshare_gbfs_url: str = Field(
+        default="https://gbfs.lyft.com/gbfs/2.3/dca-cabi/gbfs.json", alias="BIKESHARE_GBFS_URL")
+    # OpenStreetMap bike parking and park & ride lots (osm.py), via the Overpass API.
+    overpass_urls: list[str] = Field(
+        default=["https://overpass-api.de/api/interpreter",
+                 "https://lz4.overpass-api.de/api/interpreter",
+                 "https://z.overpass-api.de/api/interpreter"], alias="OVERPASS_URLS")
+    osm_refresh_days: int = Field(default=7, alias="OSM_REFRESH_DAYS")
 
     # --- Chat log (questions, answers, diagnostics; see chatlog.py) ---
     chatlog_enabled: bool = Field(default=True, alias="CHATLOG_ENABLED")

@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS schema_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-INSERT INTO schema_meta (key, value) VALUES ('version', '4')
+INSERT INTO schema_meta (key, value) VALUES ('version', '5')
     ON CONFLICT(key) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -341,6 +341,7 @@ CREATE TABLE IF NOT EXISTS gtfs_trips (
     block_id               TEXT,
     shape_id               TEXT,
     wheelchair_accessible   INTEGER,
+    bikes_allowed          INTEGER,   -- GTFS: 0/NULL unknown, 1 yes, 2 no
     PRIMARY KEY (feed_id, trip_id)
 );
 CREATE INDEX IF NOT EXISTS idx_gtfs_trips_route ON gtfs_trips(feed_id, route_id);
@@ -589,3 +590,18 @@ CREATE TABLE IF NOT EXISTS fare_vending (
     notes                 TEXT,
     updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------------------------------------------------------------------------
+-- OpenStreetMap places the trip planner uses (osm.py): bike parking and park &
+-- ride lots in the planner region, refreshed weekly from the Overpass API.
+CREATE TABLE IF NOT EXISTS osm_places (
+    kind       TEXT NOT NULL,              -- bike_parking | park_ride
+    osm_id     TEXT NOT NULL,              -- "node/123", "way/456"
+    lat        REAL NOT NULL,
+    lon        REAL NOT NULL,
+    name       TEXT,
+    tags_json  TEXT NOT NULL DEFAULT '{}',
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (kind, osm_id)
+);
+CREATE INDEX IF NOT EXISTS idx_osm_places_pos ON osm_places(kind, lat, lon);

@@ -3,6 +3,8 @@
     GET  /api/geocode?q=...          places matching a search (DMV region)
     GET  /api/reverse?lat=..&lon=..  a readable name for a point (e.g. "My location")
     POST /api/trip                   {"from": {lat, lon, label}, "to": {...}} -> options
+    POST /api/trip/modes             the same, with "modes": ["bike", "bikeshare", "drive"]
+                                     -> more options: bike, bikeshare, drive to transit
     POST /api/trip/live              {"rides": [{agency, stop_id, trip_id}]} -> live times
     POST /api/events                 what a visitor did on the page (for the chat log)
 
@@ -27,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from transit_mcp.agencies import load_agencies
 from transit_mcp.api_budget import ApiBudget
+from transit_mcp.bikeshare import Bikeshare
 from transit_mcp.chat.analytics import nearest_stops, search_row
 from transit_mcp.chat.guard import RateLimiter
 from transit_mcp.chatlog import device_class
@@ -41,6 +44,15 @@ from transit_mcp.geocode import (
 from transit_mcp.ingest.gtfs.clusters import haversine_m
 from transit_mcp.ingest.http import HttpClient
 from transit_mcp.ingest.transitland import _secret, atlas_file_for, feed_record
+from transit_mcp.planning import parking
+from transit_mcp.planning.access import (
+    MODES,
+    Access,
+    BikeRules,
+    bike_only,
+    plan_modes,
+    prune,
+)
 from transit_mcp.planning.live import LivePlanner, LiveSettings, Point
 from transit_mcp.planning.realtime import (
     CombinedRealtime,
@@ -72,6 +84,26 @@ class TripRequestBody(BaseModel):
     refresh: bool = False
 
 
+class Versus(BaseModel):
+    arrive_at: int
+    walk_s: int
+
+
+class ModesBody(BaseModel):
+    """Other ways to travel the rider turned on (planning/access.py): their own bike,
+    Capital Bikeshare, driving to a park & ride lot. Asked for after the transit options
+    are on screen (``against``: those options' arrival and walking, so the extra ones
+    are only those worth a look)."""
+    from_: Place = Field(alias="from")
+    to: Place
+    modes: list[str] = Field(max_length=3)
+    against: list[Versus] = Field(default_factory=list, max_length=20)
+    search_id: str | None = Field(default=None, max_length=24)
+
+    def wanted(self) -> set[str]:
+        return {m for m in self.modes if m in MODES}
+
+
 class LiveRide(BaseModel):
     agency: str = Field(max_length=64)
     stop_id: str = Field(max_length=128)
@@ -96,6 +128,7 @@ class Spot(BaseModel):
 class WalkLeg(BaseModel):
     from_: Spot = Field(alias="from")
     to: Spot
+    mode: str = Field(default="walk", pattern="^(walk|bike|drive)$")
     from_stop: StopRef | None = None     # leaving a station: use its best exit
     to_stop: StopRef | None = None       # going to a station: use its best entrance
 
@@ -120,6 +153,7 @@ def agency_info(settings) -> dict[str, dict]:
             "auth_env": opts.get("auth_env"),
             "base_fare": a.fares.base_fare,
             "mode": a.mode,
+            "bikes": a.bikes.model_dump(),
         }
     return out
 
@@ -181,9 +215,40 @@ class TripService:
         self.realtime = build_realtime(settings, self.agencies, self.http)
         self.walks = WalkRouter.from_settings(settings, http=self.http)
         self.walk_limiter = RateLimiter(30, 600)
+        self.modes_limiter = RateLimiter(settings.trip_rate_per_minute, settings.trip_rate_per_day)
+        self.bikeshare = Bikeshare.from_settings(settings)
+        self._lots: tuple[float, list[dict]] = (0.0, [])
 
     def close(self) -> None:
         self.http.close()
+
+    def lots(self, db: Database) -> list[dict]:
+        """Metro's and the curated park & ride lots (kept for an hour)."""
+        at, lots = self._lots
+        if time.time() - at > 3600 or not lots:
+            try:
+                lots = parking.all_lots(db)
+            except Exception:  # noqa: BLE001 - drive options just aren't offered
+                log.exception("parking lots unavailable")
+                lots = []
+            self._lots = (time.time(), lots)
+        return lots
+
+    def plan_modes(self, origin: Point, destination: Point, modes: set[str]) -> dict:
+        """Options by bike, bikeshare or car (with transit, or the whole way by bike)."""
+        with Database(self.settings.db_path) as db:
+            planner = LivePlanner(db, cfg=LiveSettings.from_settings(self.settings),
+                                  realtime=self.realtime, agencies=self.agencies,
+                                  tz=self.settings.timezone)
+            access = Access(planner, self.settings, bikeshare=self.bikeshare,
+                            lots=self.lots(db) if "drive" in modes else [],
+                            rules=BikeRules(db, self.agencies, planner.tz, planner.today))
+            options = bike_only(access, origin, destination, int(time.time()), modes)
+            options += plan_modes(planner, access, origin, destination, modes)
+        out = {"options": options, "modes": sorted(modes)}
+        if "bikeshare" in modes:
+            out["bikeshare"] = self.bikeshare.info()
+        return out
 
     def plan(self, origin: Point, destination: Point) -> tuple[dict, dict]:
         """Trip options, plus the nearest stops at each end (for the search log)."""
@@ -371,6 +436,36 @@ def trip(request: Request, body: TripRequestBody) -> JSONResponse:
     return JSONResponse(result)
 
 
+@router.post("/api/trip/modes")
+def trip_modes(request: Request, body: ModesBody) -> JSONResponse:
+    """The rider's other ways to travel, after the transit options: their own bike
+    (parked at a stop, brought on board, or the whole way), Capital Bikeshare, or a
+    drive to a park & ride lot. Only those worth a look next to the transit ones."""
+    svc = _service(request)
+    modes = body.wanted()
+    if not modes:
+        return JSONResponse({"options": []})
+    if svc.modes_limiter.check(_ip(request)):
+        return JSONResponse({"options": [], "notice": PLEASE_WAIT}, status_code=429)
+    for p in (body.from_, body.to):
+        if not in_region(p.lat, p.lon):
+            return JSONResponse({"options": []}, status_code=422)
+    started = time.monotonic()
+    try:
+        result = svc.plan_modes(Point(body.from_.lat, body.from_.lon, body.from_.label),
+                                Point(body.to.lat, body.to.lon, body.to.label), modes)
+    except Exception:  # noqa: BLE001 - the transit options on screen still stand
+        log.exception("planning bike/bikeshare/drive options failed")
+        return JSONResponse({"options": [], "notice": "Couldn't check bike and car "
+                             "options just now."}, status_code=500)
+    found = result["options"]
+    result["options"] = prune([v.model_dump() for v in body.against], found)
+    _event(request, "modes_planned", search_id=body.search_id, detail={
+        "modes": ",".join(sorted(modes)), "found": len(found),
+        "shown": len(result["options"]), "ms": int((time.monotonic() - started) * 1000)})
+    return JSONResponse(result)
+
+
 # Page activity the browser may report (POST /api/events). Nothing personal: the
 # detail holds a few short values (e.g. the referring site's name, a screen size).
 EVENTS = {"page_view", "option_selected", "details_opened", "ask_about_trip",
@@ -381,7 +476,7 @@ EVENTS = {"page_view", "option_selected", "details_opened", "ask_about_trip",
           "explore_opened", "explore_stop", "explore_route", "explore_go", "explore_parking",
           "explore_event", "app_install_clicked", "app_installed", "panel_minimized",
           "panel_restored", "journey_started", "journey_step", "journey_done", "menu_opened",
-          "trip_cleared", "trip_refreshed"}
+          "trip_cleared", "trip_refreshed", "modes_changed"}
 
 
 class EventBody(BaseModel):
@@ -419,8 +514,11 @@ def trip_walks(request: Request, body: WalksBody) -> JSONResponse:
     if svc.walk_limiter.check(_ip(request)):
         return JSONResponse({"walks": [None] * len(body.walks)}, status_code=429)
     with Database(svc.settings.db_path) as db:
-        ends = [_walk_ends(db, leg) for leg in body.walks]
-    found = svc.walks.routes([(a, b) for a, b, _ in ends])     # same_station: a == b, None
+        ends = [_walk_ends(db, leg) if leg.mode == "walk"
+                else ((leg.from_.lat, leg.from_.lon), (leg.to.lat, leg.to.lon), {})
+                for leg in body.walks]
+    # same_station: a == b, None
+    found = svc.walks.routes([(a, b, leg.mode) for (a, b, _), leg in zip(ends, body.walks)])
     out = [({**f, **extra} if f else extra or None) for f, (_, _, extra) in zip(found, ends)]
     return JSONResponse({"walks": out, "available": svc.walks.available,
                          "attribution": ATTRIBUTION})

@@ -51,7 +51,7 @@ def test_v2_database_migrates_to_current(tmp_path):
     with Database(path) as db:
         cols = [r[1] for r in db.conn.execute("PRAGMA table_info(agency_profiles)")]
         assert "mode" in cols
-        assert db.conn.execute("SELECT value FROM schema_meta").fetchone()[0] == "4"
+        assert db.conn.execute("SELECT value FROM schema_meta").fetchone()[0] == "5"
         assert db.conn.execute("SELECT feed_id FROM documents").fetchone()[0] == "wmata"
         assert db.conn.execute("SELECT feed_id FROM sources").fetchone()[0] == "wmata"
     init_db(path)  # idempotent
@@ -82,4 +82,4 @@ def test_v3_database_gains_transitland_and_alert_columns(tmp_path):
         assert {"transitland_id", "fetched_via", "index_stops"} <= feed_cols
         row = db.conn.execute("SELECT feed_id, affected_routes FROM alerts").fetchone()
         assert (row[0], row[1]) == ("wmata", "[]")
-        assert db.conn.execute("SELECT value FROM schema_meta").fetchone()[0] == "4"
+        assert db.conn.execute("SELECT value FROM schema_meta").fetchone()[0] == "5"

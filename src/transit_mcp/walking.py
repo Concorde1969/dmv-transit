@@ -32,11 +32,17 @@ log = logging.getLogger("transit_mcp.walking")
 
 # HeiGIT moved openrouteservice to api.heigit.org; api.openrouteservice.org answers 410
 # Gone since 2026-11-24. Same keys, same requests and answers.
-ORS_URL = "https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson"
-ATTRIBUTION = ("Walking directions © openrouteservice.org by HeiGIT, "
+ORS_BASE = "https://api.heigit.org/openrouteservice/v2/directions/{}/geojson"
+ORS_URL = ORS_BASE.format("foot-walking")
+ATTRIBUTION = ("Directions © openrouteservice.org by HeiGIT, "
                "map data © OpenStreetMap contributors")
 CACHE_DAYS = 30
 MAX_WALK_M = 5000          # longer than any walk the planner offers
+# How each way of travelling is routed: openrouteservice profile, longest straight-line
+# distance worth routing, and the word for an unnamed path ("Ride north").
+PROFILES = {"walk": ("foot-walking", MAX_WALK_M, "Walk"),
+            "bike": ("cycling-regular", 8000, "Ride"),
+            "drive": ("driving-car", 40000, "Drive")}
 MIN_WALK_M = 25            # closer than this there's nothing to route
 JOG_M = 40                 # unnamed bits shorter than this aren't steps of their own
 _TURNS = {0: "left", 1: "right", 2: "sharp left", 3: "sharp right", 4: "slight left",
@@ -53,9 +59,11 @@ class WalkRouter:
 
     def __init__(self, api_key: str | None, *, cache_path: str | Path | None = None,
                  per_minute: int = 30, per_day: int = 1500, pace_m_per_min: float = 70.0,
+                 bike_m_per_min: float = 200.0,
                  http: httpx.Client | None = None, timeout_s: float = 6.0):
         self.api_key = api_key
         self.pace = pace_m_per_min
+        self.bike_pace = bike_m_per_min
         self.http = http or httpx.Client(timeout=timeout_s)
         self.limit = RateLimiter(per_minute, per_day)
         self.paused_until = 0.0
@@ -74,7 +82,8 @@ class WalkRouter:
                    per_minute=settings.ors_per_minute if share != "mcp"
                    else max(1, settings.ors_per_minute // 3),
                    cache_path=Path(settings.db_path).with_name("walks.db"),
-                   pace_m_per_min=settings.trip_walk_m_per_min, http=http)
+                   pace_m_per_min=settings.trip_walk_m_per_min,
+                   bike_m_per_min=settings.trip_bike_m_per_min, http=http)
 
     @property
     def available(self) -> bool:
@@ -106,24 +115,27 @@ class WalkRouter:
                           (time.time() - CACHE_DAYS * 86400,))
 
     # -- one route -----------------------------------------------------------------------
-    def route(self, a: tuple[float, float], b: tuple[float, float]) -> dict | None:
-        """The walk from ``a`` to ``b``: distance_m, duration_s (at the rider's gentle
-        pace), path ([[lon, lat], ...]) and steps ([{text, distance_m}]). None when it
-        can't be had (no key, over the cap, an error): keep the straight line."""
+    def route(self, a: tuple[float, float], b: tuple[float, float],
+              mode: str = "walk") -> dict | None:
+        """The walk (or bike ride, or drive: ``mode``) from ``a`` to ``b``: distance_m,
+        duration_s (at the rider's gentle pace; driving at openrouteservice's), path
+        ([[lon, lat], ...]) and steps ([{text, distance_m}]). None when it can't be had
+        (no key, over the cap, an error): keep the straight line."""
+        profile, longest, verb = PROFILES.get(mode, PROFILES["walk"])
         d = haversine_m(a[0], a[1], b[0], b[1])
-        if d < MIN_WALK_M or d > MAX_WALK_M:
+        if d < MIN_WALK_M or d > longest:
             return None
-        key = _key(a, b)
+        key = _key(a, b) if mode == "walk" else f"{mode}:{_key(a, b)}"
         hit = self._cached(key)
         if hit is not None:
-            return self._finish(hit, a, b)
+            return self._finish(hit, a, b, mode)
         if not self.available or time.time() < self.paused_until:
             return None
         if self.limit.check("ors"):
             log.info("walking: over the openrouteservice cap; straight lines for now")
             return None
         try:
-            r = self.http.post(ORS_URL, headers={"Authorization": self.api_key,
+            r = self.http.post(ORS_BASE.format(profile), headers={"Authorization": self.api_key,
                                                  "Accept": "application/geo+json"},
                                json={"coordinates": [[a[1], a[0]], [b[1], b[0]]],
                                      "instructions": True, "maneuvers": True, "units": "m",
@@ -140,14 +152,14 @@ class WalkRouter:
             log.info("walking: no route (%s) %s", r.status_code, key)
             return None
         try:
-            body = parse(r.json())
+            body = parse(r.json(), verb)
         except (KeyError, IndexError, TypeError, ValueError):
             log.warning("walking: unexpected openrouteservice answer")
             return None
         self._store(key, body)
-        return self._finish(body, a, b)
+        return self._finish(body, a, b, mode)
 
-    def _finish(self, body: dict, a, b) -> dict:
+    def _finish(self, body: dict, a, b, mode: str = "walk") -> dict:
         path = [[round(x, 6), round(y, 6)] for x, y in body["path"]]
         # Start and end exactly at the rider's points (the route starts on the nearest path).
         if path and haversine_m(a[0], a[1], path[0][1], path[0][0]) > 3:
@@ -155,12 +167,16 @@ class WalkRouter:
         if path and haversine_m(b[0], b[1], path[-1][1], path[-1][0]) > 3:
             path.append([b[1], b[0]])
         meters = body["distance_m"]
+        if mode == "drive" and body.get("duration_s"):
+            seconds = int(math.ceil(body["duration_s"]))
+        else:
+            pace = self.bike_pace if mode == "bike" else self.pace
+            seconds = int(math.ceil(meters / pace * 60))
         return {"distance_m": round(meters), "path": path, "steps": body["steps"],
-                "duration_s": int(math.ceil(meters / self.pace * 60)), "routed": True}
+                "duration_s": seconds, "routed": True}
 
-    def routes(self, pairs: list[tuple[tuple[float, float], tuple[float, float]]],
-               workers: int = 4) -> list[dict | None]:
-        """Several walks at once (a trip's walks), in order."""
+    def routes(self, pairs: list[tuple], workers: int = 4) -> list[dict | None]:
+        """Several walks (or rides: a third item, the mode) at once, in order."""
         if not pairs:
             return []
         with ThreadPoolExecutor(max_workers=min(workers, len(pairs))) as pool:
@@ -196,7 +212,7 @@ def _turned(a: float, b: float) -> float:
     return min(d, 360 - d)
 
 
-def parse(geojson: dict) -> dict:
+def parse(geojson: dict, verb: str = "Walk") -> dict:
     """openrouteservice's GeoJSON answer -> {distance_m, path, steps}, tidied for people.
 
     Named streets keep openrouteservice's words, shortened as the signs show them ("Turn
@@ -233,10 +249,11 @@ def parse(geojson: dict) -> dict:
         if named:
             text = _sign(text)
         elif bearing is not None:
-            text = f"{'Head' if kind == 11 else 'Walk'} {_compass(bearing)}"
+            text = f"{'Head' if kind == 11 else verb} {_compass(bearing)}"
         steps.append({"text": text, "_m": meters, "_name": name if named else None,
                       "_bearing": bearing, "turn": _TURNS.get(kind)})
     return {"distance_m": float(props["summary"]["distance"]),
+            "duration_s": float(props["summary"].get("duration") or 0),
             "path": feature["geometry"]["coordinates"],
             "steps": [{"text": x["text"], "distance_m": round(x["_m"]), "turn": x["turn"]}
                       for x in steps]}
@@ -339,10 +356,15 @@ def apply_walk(opt: dict, i: int, walk: dict, now: float) -> None:
     leg["walk"] = walk
     if not walk.get("routed"):
         return
-    delta = walk["duration_s"] - leg["duration_s"]
-    leg["duration_s"] = walk["duration_s"]
-    opt["walk_s"] += delta
-    if i == 0:
+    new = walk["duration_s"] + leg.get("fixed_s", 0)
+    delta = new - leg["duration_s"]
+    leg["duration_s"] = new
+    if leg["mode"] == "walk":
+        opt["walk_s"] += delta
+    rides = [k for k, x in enumerate(opt["legs"]) if x["mode"] == "ride"]
+    if opt.get("walk_only") or opt.get("door_to_door"):
+        opt["arrive_at"] += delta
+    elif rides and i < rides[0]:
         opt["leave_at"] -= delta
         opt["wait_s"] -= delta
     elif leg.get("transfer"):

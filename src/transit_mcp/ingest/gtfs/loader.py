@@ -63,6 +63,7 @@ FILE_MAP: dict[str, tuple[str, dict[str, str]]] = {
         "trip_headsign": "headsign", "direction_id": "direction_id",
         "block_id": "block_id", "shape_id": "shape_id",
         "wheelchair_accessible": "wheelchair_accessible",
+        "bikes_allowed": "bikes_allowed",
     }),
     "stop_times.txt": ("gtfs_stop_times", {
         "trip_id": "trip_id", "stop_id": "stop_id",
@@ -175,6 +176,31 @@ def _hms(s: int) -> str:
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
+def backfill_bikes(db: Database, feed_id: str, zf: zipfile.ZipFile) -> int:
+    """Feeds loaded before trips' ``bikes_allowed`` was kept get it from their archived
+    copy (no full reload). Frequency runs take their template trip's value."""
+    if db.conn.execute("SELECT 1 FROM gtfs_trips WHERE feed_id = ? AND bikes_allowed "
+                       "IS NOT NULL LIMIT 1", (feed_id,)).fetchone():
+        return 0
+    name = next((n for n in zf.namelist() if n.rsplit("/", 1)[-1] == "trips.txt"), None)
+    if not name:
+        return 0
+    with zf.open(name) as f:
+        reader = csv.DictReader(io.TextIOWrapper(f, "utf-8-sig"))
+        if "bikes_allowed" not in (reader.fieldnames or []):
+            return 0
+        rows = [(int(r["bikes_allowed"]), feed_id, r["trip_id"]) for r in reader
+                if (r.get("bikes_allowed") or "").strip().isdigit()]
+    db.conn.executemany("UPDATE gtfs_trips SET bikes_allowed = ? WHERE feed_id = ? "
+                        "AND trip_id = ?", rows)
+    if db.conn.execute("SELECT 1 FROM gtfs_frequencies WHERE feed_id = ? LIMIT 1",
+                       (feed_id,)).fetchone():
+        db.conn.executemany(
+            "UPDATE gtfs_trips SET bikes_allowed = ? WHERE feed_id = ? AND trip_id LIKE ?",
+            [(v, f, t.replace("%", "") + FREQ_SEP + "%") for v, f, t in rows])
+    return len(rows)
+
+
 def name_platforms(db: Database, feed_id: str) -> int:
     """Give platforms that are only called "2" or "Lead" their station's name (VRE's feed
     does this): riders, stop search and fare tables all need the station. Safe to re-run."""
@@ -224,7 +250,8 @@ def expand_frequencies(db: Database, feed_id: str) -> int:
                 run_id = f"{trip_id}{FREQ_SEP}{_hms(t)}"
                 trip_rows.append((feed_id, run_id, trip["route_id"], trip["service_id"],
                                   trip["headsign"], trip["direction_id"], trip["block_id"],
-                                  trip["shape_id"], trip["wheelchair_accessible"]))
+                                  trip["shape_id"], trip["wheelchair_accessible"],
+                                  trip["bikes_allowed"]))
                 for c in calls:
                     arr, dep = _secs(c["arrival_time"]), _secs(c["departure_time"])
                     time_rows.append((
@@ -238,8 +265,8 @@ def expand_frequencies(db: Database, feed_id: str) -> int:
                      (feed_id, trip_id))
         conn.executemany(
             "INSERT OR REPLACE INTO gtfs_trips (feed_id, trip_id, route_id, service_id, "
-            "headsign, direction_id, block_id, shape_id, wheelchair_accessible) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", trip_rows)
+            "headsign, direction_id, block_id, shape_id, wheelchair_accessible, "
+            "bikes_allowed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", trip_rows)
         conn.executemany(
             "INSERT INTO gtfs_stop_times (feed_id, trip_id, stop_id, stop_sequence, "
             "arrival_time, departure_time, pickup_type, drop_off_type, stop_headsign) "
@@ -389,6 +416,8 @@ def load_feed(
         if load_stop_times:
             stats["frequency_trips"] = expand_frequencies(db, feed.slug)
         stats["platforms_named"] = name_platforms(db, feed.slug)
+        stats["bikes_allowed"] = backfill_bikes(db, feed.slug,
+                                                zipfile.ZipFile(io.BytesIO(content)))
         db.commit()
         if archive_dir is not None:
             stats["archived"] = str(

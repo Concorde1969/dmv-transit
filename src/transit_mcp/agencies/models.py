@@ -54,6 +54,38 @@ class FareConfig(BaseModel):
     notes: str = ""
 
 
+class BikeHours(BaseModel):
+    """When full-size bikes may NOT ride along (an agency's rush-hour rule, say)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: Literal["weekdays", "weekends", "daily"] = "weekdays"
+    start: str          # "HH:MM", local time
+    end: str
+
+    @field_validator("start", "end")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        if not re.fullmatch(r"\d{1,2}:\d{2}", v):
+            raise ValueError("times are HH:MM, e.g. '07:00'")
+        return v
+
+
+class BikeConfig(BaseModel):
+    """Bringing a full-size bike along, from the agency's own rider page. When ``allowed``
+    is set it applies to every trip (outside ``not_during``); left unset, each trip's
+    GTFS ``bikes_allowed`` decides, and a trip the feed doesn't mark isn't offered."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allowed: bool | None = None
+    how: Literal["rack", "inside"] | None = None   # front bike rack | inside the vehicle
+    not_during: list[BikeHours] = Field(default_factory=list)
+    rules: str = ""          # what a rider must know, in the agency's terms
+    source: str | None = None
+    checked: str | None = None
+
+
 class SourceConfig(BaseModel):
     """One data source for an agency. ``type`` selects the ingest plugin; every
     other key is passed through to that plugin, which validates its own options."""
@@ -76,6 +108,7 @@ class AgencyConfig(BaseModel):
     enabled: bool = True
     profile: ProfileConfig = Field(default_factory=ProfileConfig)
     fares: FareConfig = Field(default_factory=FareConfig)
+    bikes: BikeConfig = Field(default_factory=BikeConfig)
     sources: list[SourceConfig] = Field(default_factory=list)
     # Names riders use for a stop/station that its official name doesn't match,
     # e.g. {"DCA" = "C10"}. Values are GTFS stop_ids (or WMATA station codes).

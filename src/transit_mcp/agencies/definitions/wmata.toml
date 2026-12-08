@@ -55,6 +55,15 @@ notes = """\
 # What riders call stations when it isn't the official name. Matching is
 # case-insensitive. (Without these, "National Airport" would match "Washington
 # Dulles International Airport".)
+[bikes]
+# Metrorail's bike page (read 2026-12-08). Bikes ride inside the railcars; no time of
+# day limits are listed on the page.
+allowed = true
+how = "inside"
+rules = """Bikes and scooters ride free on Metrorail. Up to four bikes per railcar, two at each end: board through the end doors. Use the elevators (not escalators) and the extra-wide fare gates. Bikes must be under 80 inches long, 48 inches high and 22 inches wide. Riders under 16 with a bike need an adult with them. Metro may restrict bikes during special events or when trains are crowded."""
+source = "https://www.wmata.com/ride/guides/bikes/bikes-on-rail.html"
+checked = "2026-12-08"
+
 [aliases]
 "DCA" = "C10"
 "Reagan" = "C10"

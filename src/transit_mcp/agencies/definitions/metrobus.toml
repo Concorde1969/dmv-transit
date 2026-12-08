@@ -49,6 +49,14 @@ notes = """\
 
 # Routes, stops and schedules: WMATA's bus GTFS via Transitland. (Fare and alert
 # pages are scraped once, under the "wmata" agency.)
+[bikes]
+# Metrobus's bike page (read 2026-12-08).
+allowed = true
+how = "rack"
+rules = """Every Metrobus has a bike rack on the front with room for two bikes, at no extra cost, at any time. Load it yourself, take loose items off the bike, and tell the driver when you'll unload. Bikes must be under 80 inches long, 48 inches high and 22 inches wide."""
+source = "https://www.wmata.com/service/bikes/bikes-bus.cfm"
+checked = "2026-12-08"
+
 [[sources]]
 type = "gtfs"
 transitland_id = "f-dqc-wmata~bus"

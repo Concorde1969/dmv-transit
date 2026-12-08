@@ -143,6 +143,14 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
                 if not _has_column(conn, table, name):
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
         conn.execute("UPDATE schema_meta SET value = '4' WHERE key = 'version'")
+        version = 4
+
+    if version < 5:
+        # v5: whether bikes may ride along on each trip (GTFS trips.bikes_allowed).
+        if _table_exists(conn, "gtfs_trips") and not _has_column(conn, "gtfs_trips",
+                                                                   "bikes_allowed"):
+            conn.execute("ALTER TABLE gtfs_trips ADD COLUMN bikes_allowed INTEGER")
+        conn.execute("UPDATE schema_meta SET value = '5' WHERE key = 'version'")
 
 
 def init_db(db_path: str | Path) -> None:

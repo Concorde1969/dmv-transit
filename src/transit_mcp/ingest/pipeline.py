@@ -119,6 +119,15 @@ def run_ingest(
             )
             result["post"]["clusters"] = build_clusters(db)
 
+        if scope == "all" and not only_set:
+            # OpenStreetMap bike parking and park & ride lots: weekly (osm.py).
+            try:
+                from transit_mcp import osm
+
+                result["post"]["osm"] = osm.refresh(db, settings)
+            except Exception as exc:  # noqa: BLE001 - the planner keeps the last copy
+                result["notices"].append(f"OpenStreetMap places: {exc}")
+
         status = "partial" if result["errors"] else "ok"
         result["errors"] = result["errors"] or None
         result["notices"] = result["notices"] or None

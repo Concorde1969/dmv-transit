@@ -52,6 +52,16 @@ notes = """\
   SmarTrip). Children 12 and under ride free with a paying adult."""
 
 # Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[bikes]
+# Fairfax Connector's bike page (read 2026-12-08). Its GTFS feed marks every trip
+# bikes_allowed = 2; the rider page says every bus has a bike rack, so the rack rule
+# here is what riders are told.
+allowed = true
+how = "rack"
+rules = """Every Fairfax Connector bus has a bike rack on the front for two bicycles, at no extra charge. Remind the driver when you'll unload, and don't leave loose items on the bike."""
+source = "https://www.fairfaxcounty.gov/connector/riders/bike"
+checked = "2026-12-08"
+
 [[sources]]
 type = "gtfs"
 transitland_id = "f-dqcj-fairfaxconnector"

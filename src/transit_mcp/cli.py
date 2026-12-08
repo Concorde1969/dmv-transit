@@ -65,6 +65,14 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     only = _split(args.only)
     load_stop_times = not args.no_stop_times
 
+    if args.scope == "osm":
+        from transit_mcp import osm
+        from transit_mcp.db.database import Database
+
+        with Database(settings.db_path) as db:
+            result = osm.refresh(db, settings, force=True)
+        print(json.dumps(result, indent=2))
+        return 0 if result.get("status") != "partial" else 1
     if args.scope == "web":
         result = run_web(settings, max_pages=args.max_pages, force=args.force, only=only)
     elif args.scope == "api":
@@ -372,7 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
         .set_defaults(func=_cmd_init_db)
 
     ing = sub.add_parser("ingest", help="Fetch data and populate the database")
-    ing.add_argument("scope", choices=["api", "web", "gtfs", "all"], nargs="?", default="all")
+    ing.add_argument("scope", choices=["api", "web", "gtfs", "osm", "all"], nargs="?",
+                     default="all")
     ing.add_argument("--only", default=None,
                      help="comma-separated agency slugs, e.g. dash,art,vre")
     ing.add_argument("--max-pages", type=int, default=None,

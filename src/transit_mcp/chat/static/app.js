@@ -29,6 +29,7 @@ const state = {
   searchId: null,        // the server's ID for the last search (usage log)
   saved: [],             // the signed-in visitor's saved places (account.js)
   accounts: false,       // whether accounts are available on this site
+  modes: loadModes(),    // other ways to travel the rider turned on: bike, bikeshare, drive
 };
 let map, youMarker, destMarker, liveTimer, savedMarkers = [], savedPopup;
 // Following a trip on the map, step by step (see "follow on the map" below).
@@ -61,6 +62,9 @@ const ICONS = {
   chev: '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   flag: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+  bike: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17l4-8h6l3 8M9.5 9L8 6H6M15.5 9l-3 8"/></svg>',
+  dock: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16l4-7h6l3 7M9.5 9L8 6M15.5 9l-3 7M2 22h20"/></svg>',
+  car: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H3v-5l2-5h14l2 5v5h-2M5 12h14"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/></svg>',
   route: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>',
 };
 
@@ -118,6 +122,99 @@ function pill(leg) {
 }
 
 const rides = (opt) => opt.legs.filter((l) => l.mode === "ride");
+// A trip with no timetable (walking or biking the whole way): leave whenever.
+const anytime = (opt) => Boolean(opt?.walk_only || opt?.door_to_door);
+
+// ------------------------------------------------------------------ other ways to travel
+// Bike, Capital Bikeshare and driving to a park & ride lot: off unless the rider turns
+// them on (remembered on this device). Asked for after the transit options are shown.
+const MODES = {
+  bike: { label: "My bike", icon: "bike", color: "#3B7D23", verb: "Bike", how: "by bike" },
+  bikeshare: { label: "Capital Bikeshare", icon: "dock", color: "#DE6A3A", verb: "Bikeshare", how: "by Capital Bikeshare" },
+  drive: { label: "Drive to park & ride", icon: "car", color: "#55606B", verb: "Drive", how: "driving" },
+};
+const LEG_MODE = { bike: "bike", bikeshare: "bikeshare", drive: "drive" };
+function loadModes() {
+  try { return new Set(JSON.parse(localStorage.getItem("dmv.modes") || "[]").filter((m) => m in { bike: 1, bikeshare: 1, drive: 1 })); }
+  catch (_) { return new Set(); }
+}
+function saveModes() {
+  try { localStorage.setItem("dmv.modes", JSON.stringify([...state.modes])); } catch (_) { /* private mode */ }
+}
+function renderModes() {
+  const row = $("modeRow");
+  if (!row) return;
+  row.querySelectorAll(".mode-chip").forEach((b) => b.setAttribute("aria-pressed", String(state.modes.has(b.dataset.mode))));
+}
+$("modeRow")?.querySelectorAll(".mode-chip").forEach((b) => {
+  b.querySelector(".mode-icon").innerHTML = ICONS[MODES[b.dataset.mode].icon];
+  b.addEventListener("click", () => {
+    const m = b.dataset.mode, on = !state.modes.has(m);
+    if (on) state.modes.add(m); else state.modes.delete(m);
+    saveModes(); renderModes();
+    track("modes_changed", { search_id: state.searchId, detail: { mode: m, on } });
+    const plan = state.plan;
+    if (!plan || !block) return;
+    if (on) fetchModes(plan, block, [m]);
+    else { delete plan.extra?.[m]; mergePlan(plan); afterMerge(plan); }
+  });
+});
+renderModes();
+
+// The best of each way to travel near the top: transit, then bike, bikeshare, drive (the
+// same order as the server's merge_options).
+const GROUP = { bike: "bike", bike_park: "bike", bike_board: "bike", bikeshare: "bikeshare",
+  bikeshare_transit: "bikeshare", drive_transit: "drive" };
+function mergePlan(plan) {
+  const groups = { transit: [...(plan.transit || [])], bike: [], bikeshare: [], drive: [] };
+  for (const [m, opts] of Object.entries(plan.extra || {})) {
+    if (!state.modes.has(m)) continue;
+    for (const o of opts) groups[GROUP[o.mode] || "bike"].push(o);
+  }
+  for (const k of ["bike", "bikeshare", "drive"]) groups[k].sort((a, b) => a.arrive_at - b.arrive_at);
+  const was = plan.options?.[state.selected];
+  const out = [];
+  for (let i = 0; Object.values(groups).some((g) => i < g.length); i++) {
+    for (const k of ["transit", "bike", "bikeshare", "drive"]) if (i < groups[k].length) out.push(groups[k][i]);
+  }
+  plan.options = out;
+  if (state.plan === plan) {
+    const keep = was ? out.indexOf(was) : -1;
+    const want = plan.wantId ? out.findIndex((o) => o.id === plan.wantId) : -1;
+    state.selected = want >= 0 ? want : keep >= 0 ? keep : out.length ? 0 : null;
+    if (want >= 0) plan.wantId = null;
+  }
+}
+function afterMerge(plan) {
+  if (state.plan !== plan) return;
+  if (block) block.plan = plan;
+  if (state.view === "detail" && !plan.options[state.selected]) state.view = "list";
+  render(); drawPlan(false);
+  loadWalks(plan.options[state.selected]);
+}
+
+// Ask for each mode on its own, so each shows as soon as it's ready.
+function fetchModes(plan, card, modes = [...state.modes], refresh = false) {
+  const from = card.ends.from || plan.origin, to = card.ends.to;
+  if (!from || !to || !modes.length) return;
+  plan.extra = plan.extra || {};
+  plan.pending = new Set([...(plan.pending || []), ...modes]);
+  const against = (plan.transit || []).map((o) => ({ arrive_at: Math.round(o.arrive_at), walk_s: Math.round(o.walk_s || 0) }));
+  if (state.plan === plan && !refresh) render();
+  for (const m of modes) {
+    fetch("/api/trip/modes", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from: { lat: from.lat, lon: from.lon, label: from.label || "" }, to, modes: [m], against, search_id: state.searchId }) })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((data) => {
+        plan.pending.delete(m);
+        if (data?.bikeshare) plan.bikeshare = data.bikeshare;
+        plan.extra[m] = data?.options || [];
+        if (!data) plan.modesFailed = true;
+        mergePlan(plan);
+        afterMerge(plan);
+      });
+  }
+}
 
 // ------------------------------------------------------------------ map
 async function initMap() {
@@ -288,6 +385,7 @@ function updatePeek() {
   if (opt && state.to) {
     $("peekTitle").textContent = `Leave by ${clock(opt.leave_at)}, arrive ${clock(opt.arrive_at)}`;
     $("peekSub").textContent = opt.walk_only ? `Walk to ${state.to.label}`
+      : opt.door_to_door ? `${MODES[opt.mode]?.verb || "Bike"} to ${state.to.label}`
       : `${rides(opt).map(linesLabel).join(", then ")} to ${state.to.label}`;
   } else {
     $("peekTitle").textContent = "Where to?";
@@ -323,6 +421,14 @@ function addTripLayers() {
   map.addLayer({ id: "trip-walk", type: "line", source: "trip", filter: ["==", ["get", "kind"], "walk"],
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#4A5651", "line-width": 4, "line-dasharray": [0.1, 1.8] } });
+  for (const m of ["bike", "bikeshare", "drive"]) {
+    map.addLayer({ id: `trip-${m}-casing`, type: "line", source: "trip", filter: ["==", ["get", "kind"], m],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": 9 } });
+    map.addLayer({ id: `trip-${m}`, type: "line", source: "trip", filter: ["==", ["get", "kind"], m],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": MODES[m].color, "line-width": 5, ...(m === "bikeshare" ? { "line-dasharray": [2, 1] } : {}) } });
+  }
   map.addLayer({ id: "trip-shuttle-casing", type: "line", source: "trip", filter: ["==", ["get", "kind"], "shuttle"],
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#ffffff", "line-width": 11 } });
@@ -368,12 +474,17 @@ function optionFeatures(opt) {
         feats.push(line([terminal, pt(d)], { kind: "walk" }));
         prev = pt(d);
       }
-    } else if (leg.mode === "walk") {
+    } else if (leg.mode === "walk" || LEG_MODE[leg.mode]) {
       const target = leg.to ? pt(leg.to) : pt(d);
       const from = leg.from ? pt(leg.from) : prev;
-      // Over real streets once the walk is routed (loadWalks); a straight line until then.
+      // Over real streets once the walk (or ride, or drive) is routed (loadWalks); a
+      // straight line until then.
       const path = leg.walk?.path?.length > 1 ? leg.walk.path : [from, target];
-      feats.push(line(path, { kind: "walk" }));
+      feats.push(line(path, { kind: LEG_MODE[leg.mode] || "walk" }));
+      // Where the bike is picked up, parked or docked, and where the car is parked.
+      if (LEG_MODE[leg.mode] && leg.to && step < opt.legs.length - 1) {
+        stops.push({ type: "Feature", properties: { name: placeName(leg), color: MODES[leg.mode].color }, geometry: { type: "Point", coordinates: pt(leg.to) } });
+      }
       prev = target;
     } else {
       const coords = leg.geometry?.length > 1 ? leg.geometry : [pt(leg.board), pt(leg.alight)];
@@ -432,14 +543,16 @@ function loadWalks(opt) {
   const plan = state.plan, legs = opt.legs, asks = [], at = [];
   const stopRef = (ride, stop) => (ride && stop?.stop_id ? { agency: ride.agency, stop_id: stop.stop_id } : null);
   legs.forEach((leg, i) => {
-    if (leg.mode !== "walk" || leg.airport) return;    // airports have their own directions
+    if ((leg.mode !== "walk" && !LEG_MODE[leg.mode]) || leg.airport) return;    // airports have their own directions
     const before = legs[i - 1], after = legs[i + 1];
     const from = leg.from || (before?.mode === "ride" ? before.alight : plan.origin);
     const to = leg.to || plan.destination;
     if (!from || !to) return;
+    const walking = leg.mode === "walk";
     asks.push({ from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon },
-      from_stop: before?.mode === "ride" ? stopRef(before, from) : null,
-      to_stop: after?.mode === "ride" ? stopRef(after, to) : null });
+      mode: walking ? "walk" : leg.mode === "drive" ? "drive" : "bike",
+      from_stop: walking && before?.mode === "ride" ? stopRef(before, from) : null,
+      to_stop: walking && after?.mode === "ride" ? stopRef(after, to) : null });
     at.push(i);
   });
   if (!asks.length) return;
@@ -460,11 +573,13 @@ function applyWalk(opt, i, w, attribution) {
   const leg = opt.legs[i];
   leg.walk = { ...w, attribution };
   if (!w.routed) return;                           // entrance names only
-  const delta = w.duration_s - leg.duration_s;
-  leg.duration_s = w.duration_s;
-  opt.walk_s += delta;
-  if (opt.walk_only) opt.arrive_at += delta;
-  else if (i === 0) { opt.leave_at -= delta; opt.wait_s -= delta; }
+  const routed = w.duration_s + (leg.fixed_s || 0);  // + locking the bike, parking the car
+  const delta = routed - leg.duration_s;
+  leg.duration_s = routed;
+  if (leg.mode === "walk") opt.walk_s += delta;
+  const firstRide = opt.legs.findIndex((l) => l.mode === "ride");
+  if (anytime(opt)) { opt.arrive_at += delta; opt.duration_s = opt.arrive_at - nowS(); }
+  else if (i < firstRide) { opt.leave_at -= delta; opt.wait_s -= delta; }
   else if (leg.transfer) leg.wait_s -= delta;
   else opt.arrive_at += delta;
   opt.duration_s = opt.arrive_at - Math.max(opt.leave_at, nowS());
@@ -495,6 +610,57 @@ function walkDetails(leg) {
 function walkTitle(leg, where) {
   const far = leg.walk?.routed ? ` (${distance(leg.walk.distance_m)})` : "";
   return `Walk ${mins(leg.duration_s)} min${far} to ${where}`;
+}
+
+// The bike parking, bikeshare station or parking lot at the end of a leg.
+function placeName(leg) {
+  if (leg.mode === "bike" && leg.park) return "Bike parking";
+  return leg.to?.name || "";
+}
+
+// A bike, bikeshare or drive leg as a step of the trip.
+function moveStep(leg, idx, legs, plan) {
+  const m = Math.max(1, mins(leg.duration_s)), next = legs[idx + 1];
+  const far = leg.walk?.routed ? ` (${distance(leg.walk.distance_m)})` : "";
+  const where = leg.to?.name || plan.destination.label || "your destination";
+  const turns = (leg.walk?.steps || []).map((s) => `<li>${esc(s.text)}${s.distance_m >= 15 ? ` <span class="walk-dist">${distance(s.distance_m)}</span>` : ""}</li>`).join("");
+  const label = leg.mode === "drive" ? "Driving directions" : "Bike directions";
+  const directions = turns ? `<details class="walk-turns"><summary>${label}</summary><ol>${turns}</ol>
+      <p class="walk-credit">${esc(leg.walk.attribution || "")}</p></details>` : "";
+  const leaves = next?.mode === "ride" ? ` Your ${isRail(next) ? "train" : "bus"} leaves at <span class="time">${clock(next.board.expected)}</span>.` : "";
+  const color = MODES[leg.mode].color;
+  if (leg.mode === "drive") {
+    const lot = leg.to || {};
+    const facts = [lot.cost, lot.spaces ? `${lot.spaces} spaces` : null, lot.operator ? `Run by ${lot.operator}` : null].filter(Boolean).map(esc).join(". ");
+    const src = lot.source ? ` <a href="${esc(lot.source)}" target="_blank" rel="noopener noreferrer">Parking details</a>` : "";
+    return { cls: "ride", color, html: true, title: `Drive ${m} min${far} to ${lot.name || "the park & ride lot"}`,
+      sub: `Includes about 3 minutes to park.${facts ? ` ${facts}.` : ""}${src}${leaves}${directions}` };
+  }
+  if (leg.mode === "bikeshare") {
+    const a = leg.from || {}, b = leg.to || {};
+    const bikes = a.bikes != null ? ` (${plural(a.bikes, "bike", "bikes")}${a.ebikes ? `, ${a.ebikes} electric` : ""} there now)` : "";
+    const docks = b.docks != null ? ` (${plural(b.docks, "open dock", "open docks")} now)` : "";
+    const price = (plan.bikeshare?.prices || []).map((p) => `${esc(p.name ? p.name.toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : "Price")}: ${esc(p.description)}`).join(" ");
+    return { cls: "ride", color, html: true, title: `Capital Bikeshare ${m} min${far} to ${b.name || "the station"}`,
+      sub: `Pick up a bike at ${esc(a.name || "the station")}${bikes}, unlock it with the Capital Bikeshare or Lyft app, and dock it at ${esc(b.name || "the station")}${docks}.${price ? ` ${price}` : ""}${leaves}${directions}` };
+  }
+  if (leg.park) {
+    const p = leg.to || {};
+    const kind = [p.covered ? "covered" : null, p.capacity ? `${p.capacity} spaces` : null].filter(Boolean).join(", ");
+    const near = next?.mode === "walk" ? next.to?.name : legs.find((l, k) => k > idx && l.mode === "ride")?.board.name;
+    return { cls: "ride", color, html: true, title: `Bike ${m} min${far} to the bike parking${near ? ` by ${near}` : ""}`,
+      sub: `Lock your bike there${kind ? ` (${esc(kind)})` : ""}. Bike parking from OpenStreetMap.${next?.mode === "ride" ? leaves : ""}${directions}` };
+  }
+  return { cls: "ride", color, html: true, title: `Bike ${m} min${far} to ${where}`, sub: `${leaves.trim()}${directions}` };
+}
+
+// How the bike rides along on a bus or train (each agency's own rule).
+function bikeNote(leg) {
+  const b = leg.bike;
+  if (!b) return "";
+  const how = b.how === "rack" ? "Put your bike on the rack on the front of the bus." : b.how === "inside" ? "Bring your bike on board." : "Bikes are allowed on this trip.";
+  const more = b.rules ? `<details class="walk-turns"><summary>${esc(leg.agency_name)}'s bike rules</summary><p>${esc(b.rules)}</p>${b.source ? `<p class="walk-credit"><a href="${esc(b.source)}" target="_blank" rel="noopener noreferrer">From ${esc(leg.agency_name)}'s website</a></p>` : ""}</details>` : "";
+  return `<br><span class="bike-note">${ICONS.bike}${how}</span>${more}`;
 }
 
 // ------------------------------------------------------------------ search
@@ -869,6 +1035,9 @@ function describe(opt) {
     if (leg.mode === "walk") {
       const m = mins(leg.duration_s);
       if (m) parts.push(`walk ${m} min${leg.to ? ` to ${leg.to.name}` : ""}`);
+    } else if (LEG_MODE[leg.mode]) {
+      const what = leg.mode === "drive" ? "drive" : leg.mode === "bikeshare" ? "Capital Bikeshare" : leg.park ? "bike (then park it)" : "bike";
+      parts.push(`${what} ${mins(leg.duration_s)} min${leg.to?.name ? ` to ${leg.to.name}` : ""}`);
     } else {
       const live = leg.live ? (leg.delay_s >= 60 ? `live, ${mins(leg.delay_s)} min late` : "live") : "scheduled";
       const also = (leg.also || []).map((a) => `${routeLabel({ ...a, route_type: leg.route_type })} at ${clock(a.board_expected)}`);
@@ -921,6 +1090,7 @@ async function planTrip() {
     return;
   }
   if (card !== block) return;
+  data.transit = data.options || [];
   state.plan = data; state.selected = data.options?.length ? 0 : null; state.view = "list";
   state.note = null; lastPlanned = nowS();
   state.searchId = data.search_id || null;
@@ -931,14 +1101,16 @@ async function planTrip() {
   drawPlan();
   startLive();
   loadWalks(data.options?.[0]);
+  if (state.modes.size) fetchModes(data, block);
 }
 
 function render() {
   const plan = state.plan;
   if (!plan) return;
   freshenWalk(plan);
+  const checking = plan.pending?.size ? `<div class="status-line modes-status">${ICONS.bike}Checking ${[...plan.pending].map((m) => MODES[m].label.replace("My bike", "bike").replace("Drive to park & ride", "park & ride")).join(" and ")} options…</div>` : "";
   if (!plan.options?.length) {
-    showNotice(plan.notice || "No trips found.");
+    showNotice(plan.pending?.size ? (plan.notice || "No bus or train trips found.") : (plan.notice || "No trips found."), checking ? `<p class="modes-wait">${checking}</p>` : "");
     return;
   }
   updatePeek();
@@ -948,6 +1120,7 @@ function render() {
   const liveNote = plan.live_available === false ? " Live times are paused; showing the timetable." : "";
   results.innerHTML = (state.note ? `<div class="notice">${esc(state.note)}</div>` : "")
     + `<div class="status-line">${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}. Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
+    + checking
     + saveButton()
     + shown.map(([opt, i]) => optionCard(opt, i)).join("");
   $("savePlace")?.addEventListener("click", () => {
@@ -979,6 +1152,7 @@ function saveButton() {
 
 function countdown(opt) {
   if (opt.walk_only) return { cls: "walk", n: `${mins(opt.walk_s)}`, u: "min walk" };
+  if (opt.door_to_door) return { cls: "walk", n: `${mins(opt.duration_s)}`, u: opt.mode === "bikeshare" ? "min by bikeshare" : "min by bike" };
   const m = Math.round((opt.leave_at - nowS()) / 60);
   if (m <= 0) return { cls: "now", n: "Now", u: "Leave now" };
   return { cls: "", n: `${m}`, u: `min, leave by ${clock(opt.leave_at)}` };
@@ -986,6 +1160,41 @@ function countdown(opt) {
 
 function span(minutes) {
   return minutes >= 120 && minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+}
+
+// The way to the first stop and from the last one, when it isn't on foot: "bike 9 min".
+function accessPill(opt, end) {
+  const legs = opt.legs, firstRide = legs.findIndex((l) => l.mode === "ride");
+  const lastRide = legs.length - 1 - [...legs].reverse().findIndex((l) => l.mode === "ride");
+  const part = end === "origin" ? legs.slice(0, firstRide) : legs.slice(lastRide + 1);
+  const move = part.find((l) => LEG_MODE[l.mode]);
+  if (!move) return null;
+  const m = MODES[move.mode], total = Math.max(1, mins(part.reduce((t, l) => t + l.duration_s, 0)));
+  return `<span class="walk-mins mode-mins" style="--c:${m.color}" aria-label="${total} minutes ${m.how}">${ICONS[m.icon]}${total} min</span>`;
+}
+
+// One line on a card saying what's different about this way of going.
+function modeNote(opt) {
+  const legs = opt.legs;
+  if (opt.mode === "bike_park") {
+    const ride = rides(opt)[0];
+    return `<br><span class="mode-note">${ICONS.bike}Park your bike by ${esc(ride?.board.name || "the stop")}</span>`;
+  }
+  if (opt.mode === "bike_board") {
+    const racks = rides(opt).some((l) => l.bike?.how === "rack"), inside = rides(opt).some((l) => l.bike?.how === "inside");
+    const how = racks && inside ? "on the bus rack and on the train" : racks ? "on the bus's bike rack" : "on board";
+    return `<br><span class="mode-note">${ICONS.bike}Bring your bike ${how}</span>`;
+  }
+  if (opt.mode === "drive_transit") {
+    const d = legs.find((l) => l.mode === "drive");
+    const cost = d?.to?.cost && d.to.cost.length <= 40 ? `. ${esc(d.to.cost)}` : "";   // the full price list is in the steps
+    return `<br><span class="mode-note">${ICONS.car}Park at ${esc(d?.to?.name || "the lot")}${cost}</span>`;
+  }
+  if (opt.mode === "bikeshare_transit" || opt.mode === "bikeshare") {
+    const b = legs.find((l) => l.mode === "bikeshare");
+    return b ? `<br><span class="mode-note">${ICONS.dock}${b.from?.bikes != null ? `${plural(b.from.bikes, "bike", "bikes")} at ${esc(b.from.name)} now` : `Capital Bikeshare from ${esc(b.from?.name || "a station")}`}</span>` : "";
+  }
+  return "";
 }
 
 function walkLegs(opt) {
@@ -1008,6 +1217,7 @@ function airportStep(leg, next) {
 
 function optionCard(opt, i) {
   if (opt.walk_only) return walkCard(opt, i);
+  if (opt.door_to_door) return rideCard(opt, i);
   const c = countdown(opt);
   const rs = rides(opt);
   const pills = rs.map(ridePills).join(ICONS.chev);
@@ -1022,9 +1232,10 @@ function optionCard(opt, i) {
   return `<button class="option" type="button" data-i="${i}" aria-pressed="${i === state.selected}"
       aria-label="Option ${i + 1}: ${c.n === "Now" ? "leave now" : `leave in ${esc(c.n)} minutes, by ${clock(opt.leave_at)}`}. ${esc(rs.map(linesLabel).join(" then "))}. Arrive ${clock(opt.arrive_at)}.">
     <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
-    <div class="pills"><span class="walk-mins" aria-label="${walk} minutes walking">${ICONS.walk}${walk} min</span>${ICONS.chev}${pills}</div>
+    <div class="pills">${accessPill(opt, "origin") || `<span class="walk-mins" aria-label="${walk} minutes walking">${ICONS.walk}${walk} min</span>`}${ICONS.chev}${pills}${accessPill(opt, "destination") ? ICONS.chev + accessPill(opt, "destination") : ""}</div>
     <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong>, ${mins(opt.duration_s)} min. ${changes}. ${tag}
       ${late ? `<span class="late">${mins(late.delay_s)} min late</span>` : ""}
+      ${modeNote(opt)}
       ${longWalk ? `<br><span class="walk-note">Includes a ${mins(longWalk)}-minute walk</span>` : ""}
       ${shuttle ? `<br><span class="walk-note">Includes the free ${esc(shuttle.airport.code)} shuttle</span>` : ""}
       ${longWait ? `<br><span class="wait-note">Includes a ${mins(longWait.wait_s)}-minute wait at ${esc(longWait.to.name)}</span>` : ""}
@@ -1046,13 +1257,30 @@ function walkCard(opt, i) {
   </button>`;
 }
 
-// A walk-only option has no departure: its times run from now.
+// Biking the whole way (a short trip): your own bike, or Capital Bikeshare between
+// stations near each end. Leave whenever.
+function rideCard(opt, i) {
+  const c = countdown(opt);
+  const m = MODES[opt.mode] || MODES.bike;
+  const move = opt.legs.find((l) => LEG_MODE[l.mode]);
+  const far = move?.walk?.routed ? ` (${distance(move.walk.distance_m)})` : "";
+  const what = opt.mode === "bikeshare" ? "Capital Bikeshare" : "Bike";
+  return `<button class="option walk-option" type="button" data-i="${i}" aria-pressed="${i === state.selected}"
+      aria-label="Option ${i + 1}: ${esc(what)} ${mins(opt.duration_s)} minutes. Arrive ${clock(opt.arrive_at)}.">
+    <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
+    <div class="pills"><span class="walk-mins mode-mins" style="--c:${m.color}">${ICONS[m.icon]}${esc(what)}${esc(far)}</span></div>
+    <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong> if you leave now. No bus or train needed.${modeNote(opt)}</div>
+  </button>`;
+}
+
+// A walk-only or bike-only option has no departure: its times run from now.
 function freshenWalk(plan) {
   for (const o of plan?.options || []) {
-    if (!o.walk_only) continue;
+    if (!anytime(o)) continue;
+    const total = o.walk_only ? o.walk_s : o.legs.reduce((t, l) => t + l.duration_s, 0);
     o.leave_at = o.depart_at = nowS();
-    o.arrive_at = o.leave_at + o.walk_s;
-    o.duration_s = o.walk_s;
+    o.arrive_at = o.leave_at + total;
+    o.duration_s = total;
   }
 }
 
@@ -1063,13 +1291,15 @@ function tripSteps(opt) {
   const steps = [];
   const legs = opt.legs;
   legs.forEach((leg, idx) => {
-    if (leg.mode === "walk") {
+    if (LEG_MODE[leg.mode]) {
+      steps.push(moveStep(leg, idx, legs, plan));
+    } else if (leg.mode === "walk") {
       const next = legs[idx + 1];
       if (leg.airport) {
         steps.push(airportStep(leg, next));
-      } else if (idx === 0 && next) {
-        steps.push({ cls: "walk", title: walkTitle(leg, leg.to.name), html: true,
-          sub: (next ? `Your ${isRail(next) ? "train" : "bus"} leaves at <span class="time">${clock(next.board.expected)}</span>` : "") + walkDetails(leg) });
+      } else if (next && leg.to && !leg.transfer) {
+        steps.push({ cls: "walk", title: walkTitle(leg, leg.to.name || "the station"), html: true,
+          sub: (next.mode === "ride" ? `Your ${isRail(next) ? "train" : "bus"} leaves at <span class="time">${clock(next.board.expected)}</span>` : "") + walkDetails(leg) });
       } else if (leg.transfer) {
         const tight = leg.wait_s < 60;
         steps.push({ cls: "walk", title: leg.duration_s > 30 ? walkTitle(leg, leg.to.name) : `Change at ${leg.to.name}`, html: true,
@@ -1085,7 +1315,7 @@ function tripSteps(opt) {
       const which = leg.also?.length ? ` (${esc(routeLabel(leg))}${leg.headsign ? ` toward ${esc(leg.headsign)}` : ""})` : "";
       steps.push({ cls: "ride", color: leg.color,
         title: leg.also?.length ? `${linesLabel(leg)} train` : `${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""}`,
-        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>`,
+        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>${bikeNote(leg)}`,
         html: true });
     }
     steps[steps.length - 1].leg = idx;
@@ -1197,7 +1427,7 @@ const MOVED_M = 200, STALE_S = 5 * 60, MIN_GAP_S = 45, WHERE_EVERY_S = 60;
 let lastPlanned = 0, lastWhere = 0, replanning = false;
 
 function departed(opt) {
-  return Boolean(opt) && !opt.walk_only && nowS() > (opt.depart_at ?? opt.leave_at) + 30;
+  return Boolean(opt) && !anytime(opt) && nowS() > (opt.depart_at ?? opt.leave_at) + 30;
 }
 
 function metersBetween(a, b) {
@@ -1238,7 +1468,10 @@ async function replan(reason, here = null) {
     if (!r.ok) return;                                  // keep what's on screen
     const data = await r.json();
     if (card !== block || state.plan !== plan) return;  // the rider searched again meanwhile
+    data.transit = data.options || [];
     const keep = was ? (data.options || []).findIndex((o) => o.id === was.id) : -1;
+    // A bike, bikeshare or drive option comes back with the other modes, a moment later.
+    if (was && keep < 0 && was.mode && state.modes.size) data.wantId = was.id;
     state.plan = data; card.plan = data;
     state.searchId = data.search_id || state.searchId;
     if (keep >= 0) {
@@ -1250,7 +1483,7 @@ async function replan(reason, here = null) {
         const first = rides(was)[0];
         state.note = first ? `Your ${clock(first.board.expected)} ${routeLabel(first)} has left. Here are the next ways to go.`
           : "That trip has left. Here are the next ways to go.";
-      } else if (was && !was.walk_only) {
+      } else if (was && !anytime(was) && !data.wantId) {
         state.note = "Your trip changed with where you are now. Here are the ways to go from here.";
       }
     }
@@ -1259,7 +1492,8 @@ async function replan(reason, here = null) {
     drawPlan(reason === "moved");
     restartLive();
     loadWalks(state.plan.options?.[state.selected]);
-    if (keep < 0) announce(state.note || "Trip options updated.");
+    if (state.modes.size) fetchModes(data, card, [...state.modes], true);
+    if (keep < 0 && !data.wantId) announce(state.note || "Trip options updated.");
   } catch (_) { /* offline or location off: keep what's on screen */ }
   finally { replanning = false; }
 }
@@ -1329,7 +1563,8 @@ if (state.to) planTrip(); else if (!isPhone()) toInput.focus();
 // A trip one step at a time: the step card at the bottom (Back / Next), the map zoomed to
 // that part of the journey with the rest faded, numbered pins matching the trip card, and
 // the rider's own position when they've already shared it.
-const TRIP_LINES = ["trip-casing", "trip-ride", "trip-walk", "trip-shuttle-casing", "trip-shuttle"];
+const TRIP_LINES = ["trip-casing", "trip-ride", "trip-walk", "trip-shuttle-casing", "trip-shuttle",
+  "trip-bike-casing", "trip-bike", "trip-bikeshare-casing", "trip-bikeshare", "trip-drive-casing", "trip-drive"];
 
 function stepColor(s) {
   if (s.cls === "ride") return s.color || "#2b6f77";
@@ -1397,7 +1632,7 @@ function markCurrentPin() {
 function emphasize(leg) {
   if (!map?.getLayer("trip-ride")) return;
   const opacity = leg === undefined ? 1 : ["case", ["==", ["get", "step"], leg], 1, 0.28];
-  for (const id of TRIP_LINES) map.setPaintProperty(id, "line-opacity", id === "trip-shuttle-casing" || id === "trip-casing" ? (leg === undefined ? 1 : ["case", ["==", ["get", "step"], leg], 1, 0]) : opacity);
+  for (const id of TRIP_LINES) map.setPaintProperty(id, "line-opacity", id.endsWith("casing") ? (leg === undefined ? 1 : ["case", ["==", ["get", "step"], leg], 1, 0]) : opacity);
 }
 
 function startJourney(i = 0) {

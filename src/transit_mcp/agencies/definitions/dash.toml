@@ -31,6 +31,14 @@ fare_page_url = "https://www.dashbus.com/free/"
 notes = "DASH is 100% fare-free. The DASH app is for real-time tracking only."
 
 # Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[bikes]
+# DASH's Bike & Ride page (read 2026-12-08).
+allowed = true
+how = "rack"
+rules = """All DASH buses and King Street Trolleys have a bike rack on the front for two bikes. Load from the curb side once the bus has stopped. You can't lock your bike to the rack; if it's full, wait for the next bus. Wheelbase up to 46 inches, tires up to 3 inches wide, up to 55 pounds. Folding bikes can come inside."""
+source = "https://www.dashbus.com/?p=10601"
+checked = "2026-12-08"
+
 [[sources]]
 type = "gtfs"
 transitland_id = "f-dqchv-alexandriatransitcompanydash"
