@@ -64,15 +64,18 @@ const [stations, alignment, colorado, agencies] = await Promise.all([
 const CO = bbox(colorado.geometry.coordinates[0]);
 const MAP_BOUNDS = [[CO[0] - 3.5, CO[1] - 3.5], [CO[2] + 3.5, CO[3] + 3.5]];  // room for tall phone screens
 
+// Phones get the map alone: no panel, so its data credits go in the map's attribution.
+const isPhone = () => matchMedia("(max-width: 720px)").matches;
+const CREDITS = 'Stations: <a href="https://coloradoconnector.com/stations/">coloradoconnector.com</a> · Transit: GTFS via <a href="https://www.transit.land">Transitland</a>';
+
 const map = new maplibregl.Map({
   container: "map", style: baseStyle(), center: [-105.55, 39.0], zoom: 6.5,
   minZoom: 5, maxZoom: 18, maxBounds: MAP_BOUNDS,
   pixelRatio: Math.min(devicePixelRatio || 1, 2),
   fadeDuration: 0,             // labels appear as soon as tiles do, no 300 ms fade
-  attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
+  attributionControl: isPhone() ? { compact: true, customAttribution: CREDITS } : { compact: true }, dragRotate: false, pitchWithRotate: false,
 });
-// Open on the whole state; a phone's half-height map can't show it, so open on the line there.
-const isPhone = () => matchMedia("(max-width: 720px)").matches;
+// Open on the whole state; a phone's narrow screen can't show it, so open on the line there.
 map.fitBounds(isPhone() ? lineBounds() : [[CO[0], CO[1]], [CO[2], CO[3]]], { padding: pad(), animate: false });
 map.touchZoomRotate.disableRotation();
 window.cocoMap = map;   // handy in the browser console
@@ -91,7 +94,7 @@ function lineBounds() {
 }
 function pad() {
   return isPhone()
-    ? { top: 30, bottom: innerHeight * 0.46 + 20, left: 20, right: 20 }
+    ? { top: 30, bottom: 80, left: 20, right: 20 }
     : { top: 40, bottom: 40, left: 340 + 16 + 30, right: 50 };
 }
 
