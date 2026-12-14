@@ -220,7 +220,9 @@ class ExploreCache:
             lots = db.conn.execute("SELECT MAX(retrieved_at) FROM wmata_parking").fetchone()[0]
         except Exception:  # noqa: BLE001 - an older database without parking
             lots = None
-        return (feeds[0], feeds[1], hubs, lots)
+        filled = db.conn.execute("SELECT value FROM schema_meta WHERE key = "
+                                 "'shapes_filled_at'").fetchone()
+        return (feeds[0], feeds[1], hubs, lots, filled[0] if filled else None)
 
     def get(self, settings, agency_names: dict[str, str]) -> tuple[bytes, str]:
         with self._lock, Database(settings.db_path) as db:

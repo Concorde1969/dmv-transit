@@ -73,6 +73,14 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
             result = osm.refresh(db, settings, force=True)
         print(json.dumps(result, indent=2))
         return 0 if result.get("status") != "partial" else 1
+    if args.scope == "shapes":
+        from transit_mcp.db.database import Database
+        from transit_mcp.ingest.gtfs import road_gaps
+
+        with Database(settings.db_path) as db:
+            result = road_gaps.fill(db, settings)
+        print(json.dumps(result, indent=2))
+        return 0
     if args.scope == "web":
         result = run_web(settings, max_pages=args.max_pages, force=args.force, only=only)
     elif args.scope == "api":
@@ -380,7 +388,7 @@ def build_parser() -> argparse.ArgumentParser:
         .set_defaults(func=_cmd_init_db)
 
     ing = sub.add_parser("ingest", help="Fetch data and populate the database")
-    ing.add_argument("scope", choices=["api", "web", "gtfs", "osm", "all"], nargs="?",
+    ing.add_argument("scope", choices=["api", "web", "gtfs", "osm", "shapes", "all"], nargs="?",
                      default="all")
     ing.add_argument("--only", default=None,
                      help="comma-separated agency slugs, e.g. dash,art,vre")

@@ -605,3 +605,11 @@ CREATE TABLE IF NOT EXISTS osm_places (
     PRIMARY KEY (kind, osm_id)
 );
 CREATE INDEX IF NOT EXISTS idx_osm_places_pos ON osm_places(kind, lat, lon);
+
+-- Road paths that replace long straight jumps in bus shapes (ingest/gtfs/road_gaps.py),
+-- keyed by the jump's two ends; '' = openrouteservice found no road between them.
+CREATE TABLE IF NOT EXISTS road_fills (
+    key        TEXT PRIMARY KEY,
+    polyline   TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);

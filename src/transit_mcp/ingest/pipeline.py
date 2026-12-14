@@ -119,6 +119,16 @@ def run_ingest(
             )
             result["post"]["clusters"] = build_clusters(db)
 
+        if scope in ("gtfs", "all"):
+            # Bus shapes that jump straight across the map: draw the roads instead.
+            try:
+                from transit_mcp.ingest.gtfs import road_gaps
+
+                result["post"]["road_gaps"] = road_gaps.fill(db, settings)
+            except Exception as exc:  # noqa: BLE001 - the straight lines stay for now
+                db.conn.rollback()
+                result["notices"].append(f"Road gaps in bus shapes: {exc}")
+
         if scope == "all" and not only_set:
             # OpenStreetMap bike parking and park & ride lots: weekly (osm.py).
             try:
