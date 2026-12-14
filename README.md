@@ -6,7 +6,7 @@ from current, cited data pulled from **WMATA** (Metrorail + Metrobus), the Virgi
 systems (**VRE, Fairfax Connector, ART, DASH, CUE, Loudoun, OmniRide, Virginia
 Breeze**), Maryland (**MTA bus, commuter bus, Metro SubwayLink, Light RailLink, MARC,
 Annapolis Transit, Harbor Connector, Potomac Valley, Ride On, GoPGC (formerly TheBus),
-VanGO, Anne Arundel County Transit**), the **Dulles Airport
+VanGO, Anne Arundel County Transit, RTA of Central Maryland**), the **Dulles Airport
 shuttles**, and intercity services
 (**Amtrak, FlixBus, Washington Deluxe** and other intercity buses), and focuses on what trips actually
 hinge on: which systems connect where, **on which days and at what times** a
@@ -275,6 +275,7 @@ content hash. One failing source never stops the rest of a run.
 | `gopgc` | GoPGC (Prince George's County, formerly TheBus) — fare-free | bus | GTFS via Transitland + live departures (+ alerts with `SWIFTLY_API_KEY`) |
 | `vango` | VanGO (Charles County) | bus | GTFS via Transitland |
 | `anne-arundel-transit` | Anne Arundel County Transit — fare-free | bus | GTFS via Transitland + rider pages |
+| `rta-central-maryland` | RTA of Central Maryland (Columbia, Ellicott City, Laurel) | bus | GTFS via Transitland + live departures (+ alerts with `SWIFTLY_API_KEY`) + fare pages |
 | `washington-deluxe` | Washington Deluxe (DC/Bethesda ⇄ New York) | intercity bus | GTFS via Transitland + fare and FAQ pages |
 
 The Maryland and intercity agencies have no hand-written fare or rider pages yet: the

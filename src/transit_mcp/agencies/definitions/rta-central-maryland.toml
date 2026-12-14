@@ -1,0 +1,66 @@
+slug = "rta-central-maryland"
+name = "Regional Transportation Agency of Central Maryland (RTA)"
+mode = "bus"
+
+[profile]
+display_name = "RTA"
+role = """\
+  Central Maryland's local buses: 300s in Laurel (301 South Laurel, 302 Greenbelt Metro \
+  Station), 400s around Columbia, Ellicott City and Elkridge, 500s linking Columbia, \
+  Laurel, Arundel Mills and Catonsville, and the free Old Ellicott City (OEC) Trolley."""
+strengths = """\
+  Connects Columbia and Laurel with Greenbelt Metro, Arundel Mills and Catonsville. \
+  Live bus times in the Transit app. Free for seniors 60+ and riders with disabilities."""
+service_area = "Howard County and parts of Anne Arundel and Prince George's counties, Maryland."
+frequency_tier = "infrequent"
+
+[fares]
+base_fare = 2.0
+reduced_fare = 0.0
+payment_methods = [
+  "Pay the driver: $2.00 one way.",
+  "Transit app (RTA's official app): one-way fare $2.00, or a Day Pass $5.00 (app only).",
+  "10-Ride Ticket Book $15.00 or Monthly Pass $40.00, bought online or in person.",
+]
+where_to_buy = [
+  "The Transit app, for one-way fares, Day Passes and student monthly passes.",
+  "Online (PayPal, debit or credit card) for ticket books and monthly passes; allow 5–7 business days for mailing.",
+  "In person at the RTA office, 8510 Corridor Road, Suite 110, Savage (Route 409), Monday–Friday 8:30 a.m.–4:30 p.m.: cash, check or credit card.",
+]
+transfer_policy = """\
+  A $2 one-way fare bought in the Transit app is good for 90 minutes, so transfers \
+  within 90 minutes are free on every RTA route. The app also caps fares: once your \
+  one-way fares add up to the price of a pass, you get the pass and the difference back. \
+  Show the activated ticket to the driver when you board."""
+mobile_app_name = "Transit"
+fare_page_url = "https://www.transitrta.com/estore-action/"
+notes = """\
+  Free for seniors 60+ and people with disabilities, showing a state driver's license, \
+  state ID, passport, Medicare card or RTA ID. HCPSS/HCC students ride free with an \
+  approved student fare application; Monthly Student Pass $20.00 in the Transit app. \
+  Customer service: 800-270-9553."""
+
+# Routes, stops and schedules: GTFS found through Transitland (url = fallback).
+[[sources]]
+type = "gtfs"
+transitland_id = "f-dqcq-regionaltransportationagencyofcentralmaryland"
+# Live departures: Transitland merges this GTFS-realtime feed (Swiftly) into departures.
+transitland_rt_id = "f-dqcq-regionaltransportationagencyofcentralmaryland~rt"
+url = "https://data.trilliumtransit.com/gtfs/centralmarylandrta-md-us/centralmarylandrta-md-us.zip"
+
+# Live service alerts (Swiftly GTFS-realtime). Needs a Swiftly API key in
+# SWIFTLY_API_KEY; skipped until one is set.
+[[sources]]
+type = "gtfs_rt_alerts"
+transitland_id = "f-dqcq-regionaltransportationagencyofcentralmaryland~rt~alerts"
+url = "https://api.goswift.ly/real-time/rtamaryland/gtfs-rt-alerts"
+auth_env = "SWIFTLY_API_KEY"
+
+# Fares, how to ride, and service notices (never routes or schedules).
+[[sources]]
+type = "web_pages"
+pages = [
+  { url = "https://www.transitrta.com/estore-action/", category = "fares" },
+  { url = "https://www.transitrta.com/pr-mobile-ticketing-launch/", category = "payment" },
+  { url = "https://www.transitrta.com/holiday-schedule/", category = "alerts" },
+]

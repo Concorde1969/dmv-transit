@@ -23,6 +23,7 @@ and OmniRide bus networks, Maryland's MTA (local and commuter buses, Metro Subwa
 Light RailLink, MARC trains), Annapolis Transit, Harbor Connector, Potomac Valley \
 Transit, the Charm City Circulator, Montgomery County's Ride On, Prince George's \
 County's GoPGC (formerly TheBus), Charles County's VanGO, Anne Arundel County Transit, \
+Central Maryland's RTA (Columbia, Ellicott City, Laurel), \
 the Dulles Airport shuttles, and intercity Amtrak, FlixBus, Washington Deluxe and other \
 coaches.
 
