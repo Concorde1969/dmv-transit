@@ -270,19 +270,68 @@ function showEvent(map, f) {
   });
 }
 
-function showRoute(map, f, lngLat) {
-  const p = f.properties;
-  const agency = state.data.agencies.find((a) => a.id === p.a);
-  track("explore_route", { detail: { agency: p.a, kind: p.kind } });
-  map.setFilter("explore-route-hi", ["all", ["==", ["get", "a"], p.a], ["==", ["get", "id"], p.id]]);
+// The lines under a tap, once each (a route is drawn as several pieces): rail first.
+const MAX_PICK = 60;            // the list scrolls; past this, zoom in
+function routesHere(hits) {
+  const seen = new Set(), out = [];
+  for (const h of hits) {
+    const p = h.properties, key = `${p.a}\u0000${p.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out.sort((x, y) => (x.kind === "rail" ? 0 : 1) - (y.kind === "rail" ? 0 : 1));
+}
+
+function routeNames(p) {
   const name = label(p.short, p.long, p.kind);
-  const long = name !== p.long && p.long && p.long !== p.short ? p.long : "";
-  const box = openPopup(map, lngLat, `${routePill({ short: p.short, long: p.long, color: p.c, kind: p.kind })}
-    ${long ? `<strong class="xp-long">${esc(long)}</strong>` : ""}
-    <small><span class="xp-swatch" style="background:${esc(agency?.color)}"></span>${esc(agency?.name || p.a)}</small>
-    <button class="btn small quiet" type="button" data-act="ask">Ask about this route</button>`,
-  () => map.setFilter("explore-route-hi", ["==", ["get", "id"], ""]));
-  box.querySelector("[data-act=ask]").addEventListener("click", () => {
+  // The full name only when it adds something ("Silver Line" needs no "Silver").
+  const long = p.long && p.long !== p.short && !name.toLowerCase().includes(p.long.toLowerCase()) ? p.long : "";
+  return { name, long, agency: state.data.agencies.find((a) => a.id === p.a) };
+}
+
+// One line: its pill, full name and agency. Several (lines often share a street): a list
+// to pick from, the first highlighted; picking another highlights that one instead.
+function showRoute(map, routes, lngLat) {
+  const highlight = (p) => {
+    map.setFilter("explore-route-hi", ["all", ["==", ["get", "a"], p.a], ["==", ["get", "id"], p.id]]);
+    track("explore_route", { detail: { agency: p.a, kind: p.kind, picked: routes.length > 1 } });
+  };
+  const unhighlight = () => map.setFilter("explore-route-hi", ["==", ["get", "id"], ""]);
+  const shown = routes.slice(0, MAX_PICK);
+  let picked = shown[0];
+  let html;
+  if (shown.length === 1) {
+    const { long, agency } = routeNames(picked);
+    html = `${routePill({ short: picked.short, long: picked.long, color: picked.c, kind: picked.kind })}
+      ${long ? `<strong class="xp-long">${esc(long)}</strong>` : ""}
+      <small><span class="xp-swatch" style="background:${esc(agency?.color)}"></span>${esc(agency?.name || picked.a)}</small>`;
+  } else {
+    const rows = shown.map((p, i) => {
+      const { long, agency } = routeNames(p);
+      return `<li><button type="button" class="xp-pick" data-i="${i}" aria-pressed="${i === 0}">
+        ${routePill({ short: p.short, long: p.long, color: p.c, kind: p.kind })}
+        <span class="xp-pick-text">${long ? `<span>${esc(long)}</span>` : ""}<small>${esc(agency?.name || p.a)}</small></span>
+      </button></li>`;
+    }).join("");
+    html = `<strong>${routes.length} lines here</strong>
+      <small>Pick one to highlight it on the map.</small>
+      <ul class="xp-picks">${rows}</ul>
+      ${routes.length > MAX_PICK ? `<p class="xp-note">and ${routes.length - MAX_PICK} more. Zoom in to tell them apart.</p>` : ""}`;
+  }
+  const box = openPopup(map, lngLat, `${html}
+    <button class="btn small quiet" type="button" data-act="ask">Ask about this route</button>`, unhighlight);
+  highlight(picked);
+  box.addEventListener("click", (e) => {
+    const pick = e.target.closest("button[data-i]");
+    if (pick) {
+      picked = shown[+pick.dataset.i];
+      highlight(picked);
+      for (const b of box.querySelectorAll(".xp-pick")) b.setAttribute("aria-pressed", String(b === pick));
+      return;
+    }
+    if (!e.target.closest("[data-act=ask]")) return;
+    const { name, long, agency } = routeNames(picked);
     popup?.remove();
     window.dmvChat?.ask(`Tell me about ${agency?.name || ""} route ${name}${long ? ` (${long})` : ""}: where it goes, when it runs, and the fare.`);
   });
@@ -304,8 +353,8 @@ function wireMap(map) {
     if (lot) return showParking(map, lot);
     const stop = map.queryRenderedFeatures(box, { layers: live(stopLayers) })[0];
     if (stop) return showStop(map, stop);
-    const route = map.queryRenderedFeatures(box, { layers: live(routeLayers) })[0];
-    if (route) showRoute(map, route, e.lngLat);
+    const routes = routesHere(map.queryRenderedFeatures(box, { layers: live(routeLayers) }));
+    if (routes.length) showRoute(map, routes, e.lngLat);
   });
   for (const id of ["explore-events", "explore-parking", ...stopLayers, ...routeLayers]) {
     map.on("mouseenter", id, () => { if (state.on) map.getCanvas().style.cursor = "pointer"; });
@@ -347,6 +396,7 @@ async function open() {
   // On a phone the map gets the screen: the panel folds to its bar and Explore is one
   // small button (Layers opens the choices).
   if (isPhone()) { setLayers(false); window.dmvPanel?.minimize(); }
+  else setLayers(true);       // a computer opens it unfolded; "Layers" folds it to one bar
   card.classList.add("busy");
   $("exploreStatus").textContent = "Loading every stop and route…";
   try {
@@ -365,10 +415,18 @@ async function open() {
   }
 }
 
-// Phones: the layers and agencies fold away behind "Layers" so they don't cover the map.
+// The layers and agencies fold away behind "Layers" so they don't cover the map; the
+// routes and stops stay drawn. Phones start folded, computers unfolded.
+const LAYERS_PATH = "M12 3 2 8l10 5 10-5-10-5zM2 16l10 5 10-5M2 12l10 5 10-5";
 function setLayers(open) {
   card.classList.toggle("open", open);
-  $("exploreLayers").setAttribute("aria-expanded", String(open));
+  const b = $("exploreLayers");
+  b.setAttribute("aria-expanded", String(open));
+  // Open, it says what it does: minimize (a window's "–"). Folded, it brings the choices back.
+  b.querySelector("span").textContent = open ? "Minimize window" : "Show layers";
+  b.querySelector("path").setAttribute("d", open ? "M5 12h14" : LAYERS_PATH);
+  b.title = open ? "Minimize this window. The routes and stops stay on the map."
+                 : "Show the layers and agencies";
 }
 $("exploreLayers").addEventListener("click", () => setLayers(!card.classList.contains("open")));
 

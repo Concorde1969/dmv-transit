@@ -647,6 +647,17 @@ details.trace summary { cursor: pointer; }
 .xp-cost { margin: 2px 0 6px; font-size: 14.5px; font-weight: 650; line-height: 1.35; }
 .xp-options { margin: 4px 0 6px; padding-left: 18px; font-size: 13.5px; line-height: 1.4;
   max-height: 140px; overflow: auto; }
+/* Several lines under one tap: pick one to highlight it. */
+.xp-picks { list-style: none; margin: 0 0 8px; padding: 0; max-height: 260px; overflow: auto;
+  display: flex; flex-direction: column; gap: 4px; }
+.xp-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px;
+  padding: 6px 8px; border: 2px solid transparent; border-radius: 10px; background: var(--panel-2);
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.xp-pick:hover { border-color: var(--rule); }
+.xp-pick[aria-pressed="true"] { border-color: var(--action); background: #fff; }
+.xp-pick .xp-pill { flex: none; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.25; }
+.xp-popup .xp-pick-text small { margin: 0; font-size: 12.5px; }
 .xp-more summary { cursor: pointer; font-size: 13.5px; color: var(--action); min-height: 28px; }
 
 /* ---------- minimize: the panel folds to one bar ---------- */
@@ -863,8 +874,26 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   body.fullscreen .suggest { max-height: max(160px, calc(var(--vvh, 100dvh) - 300px)); }
 }
 
+/* ---------- Explore folds to its title bar: "Layers" opens the choices again ---------- */
+/* The routes and stops stay on the map while it's folded. */
+.xp-layers { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; flex: none;
+  margin-left: auto; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--panel-2); color: var(--ink); font-weight: 650; font-size: 15px; }
+.xp-layers:hover { background: var(--rule); }
+.xp-layers[aria-expanded="true"] { background: var(--action); color: #fff; }
+.xp-layers[aria-expanded="true"]:hover { background: var(--action-deep); }
+/* Open, "Minimize window" gets a full-width row under the title and close button. */
+.xp-head { flex-wrap: wrap; }
+.xp-head h2 { flex: 1 1 auto; min-width: 0; line-height: 1.2; }
+.explore-card.open .xp-layers { order: 3; flex: 1 0 100%; justify-content: center;
+  margin: 6px 0 2px; }
+.xp-head .icon-btn { margin-left: 0; }
+.explore-card:not(.open) { width: auto; padding: 6px 6px 6px 16px; overflow: visible; }
+.explore-card:not(.open) > :not(.xp-head) { display: none; }
+.explore-card.busy:not(.open) > .xp-status { display: block; margin: 4px 0 2px; }
+.explore-card:not(.open) .xp-head h2 { white-space: nowrap; }
+
 /* ---------- phones: drag the sheet; Explore stays out of the map's way ---------- */
-.xp-layers { display: none; }
 @media (max-width: 720px) {
   /* No Minimize button: drag the handle down instead (or up for more). */
   .panel-min { display: none; }
@@ -875,19 +904,13 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   .explore-card { top: calc(66px + env(safe-area-inset-top, 0px)); left: auto; right: 10px;
     width: auto; max-width: calc(100vw - 20px); padding: 4px 6px 4px 14px; }
   .explore-card.open { top: calc(86px + env(safe-area-inset-top, 0px)); left: 10px; padding: 6px 12px; }
-  .explore-card:not(.open) > :not(.xp-head) { display: none; }
-  .explore-card.busy:not(.open) > .xp-status { display: block; margin: 0 0 4px; }
+  .explore-card.busy:not(.open) > .xp-status { margin: 0 0 4px; }
   .xp-head h2 { font-size: 15px; white-space: nowrap; }
   /* Folded, it's just "Layers" and close (the map says what's on it), clear of the logo. */
   .explore-card:not(.open) .xp-head h2 { position: absolute; width: 1px; height: 1px;
     overflow: hidden; clip: rect(0 0 0 0); }
   .explore-card:not(.open) { padding: 4px; }
   .explore-card.busy:not(.open) > .xp-status { padding: 0 8px; }
-  .xp-layers { display: inline-flex; align-items: center; gap: 6px; min-height: 40px;
-    margin-left: auto; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer;
-    background: var(--panel-2); color: var(--ink); font-weight: 650; font-size: 15px; }
-  .xp-layers[aria-expanded="true"] { background: var(--action); color: #fff; }
-  .xp-head .icon-btn { margin-left: 0; }
 }
 
 /* ---------- 3D view (prototype) ---------- */
