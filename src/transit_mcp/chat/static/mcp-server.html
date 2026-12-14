@@ -113,6 +113,7 @@ MARC cost from Baltimore Penn to Union Station?"</p>
   <tr><td><code>get_metro_route</code></td><td>Metrorail lines, direction and transfers between two stations.</td></tr>
   <tr><td><code>get_fare</code></td><td>Metrorail fares between two stations.</td></tr>
   <tr><td><code>get_station_info</code></td><td>Details of a Metro station.</td></tr>
+  <tr><td><code>get_platform_guide</code></td><td>Which Metro car to ride in: where each escalator, stairway and elevator is on the platform.</td></tr>
   <tr><td><code>get_elevator_escalator_status</code></td><td>Metro elevators and escalators out of service.</td></tr>
   <tr><td><code>get_service_alerts</code></td><td>Current service alerts.</td></tr>
   <tr><td><code>get_rider_reports</code></td><td>Recent reports from riders on this site (unverified, labelled as such).</td></tr>
@@ -131,7 +132,8 @@ MARC cost from Baltimore Penn to Union Station?"</p>
 <p>Routes, stops and schedules come only from the agencies' published GTFS timetables, found
 through <a href="https://www.transit.land">Transitland</a>. Fares, how to pay and rider guidance come
 from the agencies' own web pages, and each answer cites the page it came from. Live Metro
-information comes from WMATA's public data. Addresses are found with Google Maps or
+information comes from WMATA's public data. Which Metro car to ride in comes from u/eable2's
+<a href="https://github.com/eable2/DCMetroStationExits">platform diagrams</a>. Addresses are found with Google Maps or
 geocode.maps.co. The tools tell assistants to answer only from these results.</p>
 
 <h2>Limits</h2>

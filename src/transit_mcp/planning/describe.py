@@ -32,7 +32,7 @@ def brief_option(opt: dict, tz: ZoneInfo) -> dict:
                 f"{leg['board']['name']} at {clock(leg['board']['expected'], tz)}"
                 f"{' (live)' if leg['live'] else ' (scheduled)'}, ride {leg['stops']} "
                 f"stops to {leg['alight']['name']}, arrive {clock(leg['alight']['expected'], tz)}"
-                + _also_words(leg, tz))
+                + _also_words(leg, tz) + _car_words(leg))
     return {"leave_at": clock(opt["leave_at"], tz), "arrive_at": clock(opt["arrive_at"], tz),
             "minutes": round(opt["duration_s"] / 60), "transfers": opt["transfers"],
             "wait_minutes": round(opt["wait_s"] / 60),
@@ -49,6 +49,16 @@ def _also_words(leg: dict, tz: ZoneInfo) -> str:
     trains = [f"{a['route_short_name'] or a['route_long_name']} toward "
               f"{a['headsign'] or '?'} at {clock(a['board_expected'], tz)}" for a in also]
     return "; any of these also goes: " + ", ".join(trains)
+
+
+def _car_words(leg: dict) -> str:
+    """Which Metro car stops by the escalator the rider needs next."""
+    car = leg.get("car")
+    if not car or not car.get("text"):
+        return ""
+    from transit_mcp.platform_exits import advice_words
+
+    return f"; where to ride: {advice_words(car)}"
 
 
 def _walk_words(walk: dict | None) -> str:

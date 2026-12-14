@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from transit_mcp import platform_exits
 from transit_mcp.db.database import Database
 from transit_mcp.ingest.gtfs.clusters import haversine_m
 from transit_mcp.ingest.gtfs.shapes import decode
@@ -1129,6 +1130,9 @@ class LivePlanner:
             for leg in legs:          # how to bring the bike on each ride
                 if leg["mode"] == "ride":
                     leg["bike"] = self._ride_ok.describe(leg["agency"])
+        # Which Metro car stops by the escalator the rider needs next.
+        dest = getattr(self, "_destination", None)
+        platform_exits.annotate(self.db, legs, (dest.lat, dest.lon) if dest else None)
         leave = first.dep_eff - c.walk_start_s
         fares = [leg.get("fare") for leg in legs if leg["mode"] == "ride"]
         walked = sum(leg["duration_s"] for leg in legs if leg["mode"] == "walk"

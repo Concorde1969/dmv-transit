@@ -112,6 +112,7 @@ const LOOKING = {
   get_service_alerts: "Checking service alerts…", get_rider_reports: "Checking rider reports…",
   get_elevator_escalator_status: "Checking elevators and escalators…",
   get_station_info: "Looking up the station…",
+  get_platform_guide: "Finding the best car to ride in…",
   get_fare: "Looking up fares…", how_to_pay: "Looking up fares…",
   estimate_trip_cost: "Adding up the cost…",
   geocode_address: "Finding the place…", find_places: "Finding places…",

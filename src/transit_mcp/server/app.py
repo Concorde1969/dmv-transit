@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from transit_mcp import platform_exits
 from transit_mcp.config import get_settings
 from transit_mcp.db.database import Database
 from transit_mcp.retrieval import connect, metro, queries, regional
@@ -59,7 +60,8 @@ For any Metrorail trip between two stations call get_metro_route — it says whi
 to ride, where to change trains, which direction, and when trains run. Never describe a
 Metrorail trip as direct / one seat / no transfer unless it returns "transfers": 0.
 For other WMATA specifics use get_fare / get_service_alerts /
-get_elevator_escalator_status / get_station_info. For anything spanning agencies use
+get_elevator_escalator_status / get_station_info / get_platform_guide (which car to
+ride, where the escalators and elevators are). For anything spanning agencies use
 list_agencies, find_stops_near, get_route, transfers_at, how_to_pay, plan_connection,
 and estimate_trip_cost. Use search_transit_info for "how do I..." questions.
 
@@ -92,6 +94,7 @@ TITLES = {
     "get_rider_reports": "Rider reports",
     "get_elevator_escalator_status": "Metro elevators and escalators",
     "get_station_info": "Metro station details",
+    "get_platform_guide": "Metro platform guide: which car to ride",
     "get_fare": "Metro fare",
     "geocode_address": "Find an address or place",
     "plan_trip": "Plan a trip",
@@ -203,6 +206,23 @@ def get_station_info(station: str) -> dict | None:
     station (accepts a name like "Gallery Place" or a code like "B01")."""
     with _db() as db:
         return queries.get_station_info(db, station)
+
+
+@tool
+def get_platform_guide(station: str, toward: str | None = None) -> dict | None:
+    """Which car of a Metro train to ride in: where each escalator, stairway, walkway
+    and elevator is on a station's platform(s), given as the car (counted from the front)
+    that stops by it, for trains each way, with where each one leads ("Q St", "Exit C",
+    "Red Line trains to Glenmont"), plus the station's street entrances. For trips,
+    plan_trip already gives each Metro ride's `car` advice.
+
+    Args:
+        station: Station name or code, e.g. "Dupont Circle" or "A03".
+        toward: Optional: the end of the line the train is heading to, e.g. "Shady
+            Grove", to keep one direction.
+    """
+    with _db() as db:
+        return platform_exits.platform_guide(db, station, toward)
 
 
 @tool

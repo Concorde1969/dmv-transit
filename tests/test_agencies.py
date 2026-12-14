@@ -44,7 +44,8 @@ def test_builtin_definitions_load(isolated_settings):
     agencies = load_agencies(isolated_settings)
     assert {a.slug for a in agencies} == BUILTIN
     wmata = next(a for a in agencies if a.slug == "wmata")
-    assert [s.type for s in wmata.sources] == ["gtfs", "wmata_api", "web_pages"]
+    assert [s.type for s in wmata.sources] == ["gtfs", "wmata_api", "station_exits",
+                                               "web_pages"]
     assert wmata.fares.accepts_smartrip is True
     vre = next(a for a in agencies if a.slug == "vre")
     assert vre.sources_of("gtfs")[0].options()["transitland_id"] == (

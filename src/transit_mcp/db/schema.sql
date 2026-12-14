@@ -613,3 +613,34 @@ CREATE TABLE IF NOT EXISTS road_fills (
     polyline   TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+
+-- Metro platform layouts: where each escalator, stair and elevator is along the
+-- platform, relative to a parked 8-car train (ingest/sources/station_exits.py, from
+-- u/eable2's DCMetroStationExits; not a WMATA product). One row per platform level,
+-- keyed by WMATA station code. x runs 0.5-72.5 along the platform as drawn: trains on
+-- the "wb" track run toward x = 0 (1st car at the left), "eb" trains the other way.
+CREATE TABLE IF NOT EXISTS platform_layouts (
+    code          TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    name_alt      TEXT,
+    platform_type TEXT NOT NULL,  -- Island | Side | Gap Island | Terminus WB | Terminus EB
+    wb_dir        TEXT,           -- "Shady Grove", "Ashburn/Vienna": trains on the wb track
+    eb_dir        TEXT,
+    compass_n     TEXT,           -- roughly where north is on the diagram (n, ne, e, ...)
+    retrieved_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS platform_egresses (
+    code      TEXT NOT NULL,
+    icon      TEXT NOT NULL,      -- esc | stair | el | exit
+    side      TEXT NOT NULL,      -- wb | eb | both (which track's riders reach it)
+    x         REAL NOT NULL,
+    x2        REAL,
+    preferred INTEGER NOT NULL DEFAULT 0,  -- nearest the station exit
+    label     TEXT                -- "Q St", "RD Trains to Glenmont, Exits A, B", ...
+);
+CREATE INDEX IF NOT EXISTS idx_platform_egresses_code ON platform_egresses(code);
+-- Where the doors of each car stop (x on the wb track; mirrored on the eb track).
+CREATE TABLE IF NOT EXISTS platform_doors (
+    car INTEGER NOT NULL,
+    x   REAL NOT NULL
+);

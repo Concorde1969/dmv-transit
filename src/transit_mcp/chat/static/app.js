@@ -654,6 +654,13 @@ function moveStep(leg, idx, legs, plan) {
   return { cls: "ride", color, html: true, title: `Bike ${m} min${far} to ${where}`, sub: `${leaves.trim()}${directions}` };
 }
 
+// Which Metro car stops by the escalator (or elevator) the rider needs next.
+function carNote(leg) {
+  const c = leg.car;
+  if (!c?.text) return "";
+  return `<br><span class="car-note">${ICONS.rail}${esc(c.text)}</span>`;
+}
+
 // How the bike rides along on a bus or train (each agency's own rule).
 function bikeNote(leg) {
   const b = leg.bike;
@@ -1315,7 +1322,7 @@ function tripSteps(opt) {
       const which = leg.also?.length ? ` (${esc(routeLabel(leg))}${leg.headsign ? ` toward ${esc(leg.headsign)}` : ""})` : "";
       steps.push({ cls: "ride", color: leg.color,
         title: leg.also?.length ? `${linesLabel(leg)} train` : `${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""}`,
-        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>${bikeNote(leg)}`,
+        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>${carNote(leg)}${bikeNote(leg)}`,
         html: true });
     }
     steps[steps.length - 1].leg = idx;

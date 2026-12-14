@@ -1,6 +1,7 @@
 """Registry of ingest source plugins.
 
-Built-in plugins: ``gtfs``, ``web_pages``, ``wmata_api``. Add your own either by
+Built-in plugins: ``gtfs``, ``gtfs_rt_alerts``, ``station_exits``, ``web_pages``,
+``wmata_api``. Add your own either by
 decorating a class in any imported module::
 
     from transit_mcp.ingest.sources import register_source
@@ -29,6 +30,7 @@ _REGISTRY: dict[str, Source] = {}
 _BUILTINS = (
     "transit_mcp.ingest.sources.gtfs",
     "transit_mcp.ingest.sources.gtfs_rt_alerts",
+    "transit_mcp.ingest.sources.station_exits",
     "transit_mcp.ingest.sources.web_pages",
     "transit_mcp.ingest.sources.wmata_api",
 )

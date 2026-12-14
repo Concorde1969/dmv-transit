@@ -446,8 +446,8 @@ details.trace summary { cursor: pointer; }
 }
 .mode-mins { color: var(--c); font-weight: 700; }
 .mode-mins svg { color: var(--c); }
-.mode-note, .bike-note { color: var(--ink-2); font-weight: 600; }
-.mode-note svg, .bike-note svg { vertical-align: -3px; margin-right: 5px; color: var(--action); }
+.mode-note, .bike-note, .car-note { color: var(--ink-2); font-weight: 600; }
+.mode-note svg, .bike-note svg, .car-note svg { vertical-align: -3px; margin-right: 5px; color: var(--action); }
 .modes-status { display: flex; align-items: center; gap: 8px; }
 .modes-status svg { color: var(--action); animation: modes-pulse 1.4s ease-in-out infinite; }
 .modes-wait { margin: 10px 0 0; }

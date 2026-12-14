@@ -310,6 +310,7 @@ sign-in only). It signs in with HTTP domain verification: the public key is serv
 | `get_service_alerts(line?, station?, mode?, agency?)` | Live disruptions: WMATA incidents + agencies' GTFS-realtime alerts |
 | `get_elevator_escalator_status(station?)` | Elevator / escalator outages |
 | `get_station_info(station)` | Lines, address, parking, entrances |
+| `get_platform_guide(station, toward?)` | Which car stops by each escalator, stairway and elevator (u/eable2's platform diagrams) |
 | `get_fare(origin, destination, rider_type?)` | Metrorail station-to-station fare |
 | `get_metro_route(origin, destination)` | Metrorail lines, changes of train, direction, first/last trains, disruptions |
 | `list_topics()` / `get_guide(topic)` | Content overview / full rider guides |

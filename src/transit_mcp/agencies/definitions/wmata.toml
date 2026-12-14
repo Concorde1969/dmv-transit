@@ -104,6 +104,13 @@ metrorail_line_order = true
 type = "wmata_api"
 include_fares = true
 
+# Which car to ride in: where each escalator, stairway and elevator is along every
+# Metro platform, relative to a parked 8-car train. u/eable2's platform diagrams (not a
+# WMATA product); runs after wmata_api, which supplies the station codes it's matched to.
+[[sources]]
+type = "station_exits"
+base_url = "https://raw.githubusercontent.com/eable2/DCMetroStationExits/main"
+
 # Rider-guidance pages on wmata.com. A curated allow-list, not an open crawl: hub
 # pages (follow_children = true) fan out one hop to child pages under child_prefixes.
 [[sources]]
