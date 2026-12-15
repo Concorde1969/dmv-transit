@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_live_planner import NOW, START, _trip
+from tests.test_live_planner import END_DIRECT, NOW, START, _trip
 from tests.test_live_planner import net as net  # noqa: F401 - fixture
 from transit_mcp.planning.live import BACKTRACK_FREE_M, LivePlanner, LiveSettings, Point
 
@@ -88,3 +88,85 @@ def test_onward_in_the_same_direction_does_not_count(line):
     assert [o["id"] for o in res["options"]] == ["metro:east|metro:on"]
     c = p._one_transfer(p.ends["origin"], p.ends["destination"])[0]
     assert p._backtrack_m(c) == 0 < BACKTRACK_FREE_M
+
+
+# -- The next trip that goes straight there, when nothing in the window does ------------
+# (An infrequent bus, say: the planner otherwise finds a roundabout way to catch it.)
+
+def _epoch(day: int, hhmm: str) -> int:
+    h, m = map(int, hhmm.split(":"))
+    return int(NOW.replace(day=day, hour=h, minute=m).timestamp())
+
+
+def test_a_later_trip_that_goes_straight_there_is_shown_alone(line):
+    # The straight bus west runs only at 11:30, hours after the out-and-back.
+    _trip(line, "bus", "late", "R1", "WK", [("A", "11:30:00"), ("V", "12:10:00")])
+    line.commit()
+    p, res = _plan(line)
+    (opt,) = res["options"]
+    assert opt["id"] == "bus:late"
+    assert res["notice"] == "The next trip leaves at 11:29 AM."
+
+
+def test_the_next_trip_can_be_tomorrow(net):  # noqa: F811
+    # Only an early bus: today's has left, so the next one is tomorrow's.
+    _trip(net, "bus", "early", "R1", "WK", [("A", "07:00:00"), ("C", "07:10:00")])
+    net.commit()
+    res = LivePlanner(net, cfg=LiveSettings(), now=NOW, airports=()).plan(START, END_DIRECT)
+    (opt,) = res["options"]
+    assert opt["leave_at"] == _epoch(27, "06:59")
+    assert res["notice"] == ("No trips in the next 60 minutes. "
+                             "The next trip leaves tomorrow at 6:59 AM.")
+    # Not asked for (the arrive-by planner): only the window from now.
+    res = LivePlanner(net, cfg=LiveSettings(), now=NOW, airports=()).plan(
+        START, END_DIRECT, next_trip=False)
+    assert res["options"] == [] and res["notice"].startswith("No trips in the next 60 minutes")
+
+
+def test_the_search_stops_after_the_next_service_day(net):  # noqa: F811
+    _trip(net, "bus", "early", "R1", "WK", [("A", "07:00:00"), ("C", "07:10:00")])
+    net.commit()
+    friday = NOW.replace(day=30)          # weekday service only: nothing on Saturday
+    res = LivePlanner(net, cfg=LiveSettings(), now=friday, airports=()).plan(START, END_DIRECT)
+    assert res["options"] == []
+    assert res["notice"] == "No trips from stops near you through Saturday."
+
+
+def test_when_every_trip_doubles_back_the_roundabout_one_loses(line):
+    # Z is east, but only a bus from the west end (V) goes there, back past S. In the
+    # window the only way to catch it is east to E, an express back west, then the bus;
+    # an hour later the plain way (straight west to W, then the bus) doubles back less.
+    line.conn.executemany("INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon) "
+                          "VALUES (?, ?, ?, ?, ?)",
+                          [("bus", "Z", "Stop Z", 38.9000, -76.9500)])
+    line.conn.execute("INSERT INTO gtfs_routes (feed_id, route_id, short_name, route_type) "
+                      "VALUES ('metro', 'OR', 'Orange', 1)")
+    _trip(line, "bus", "q1", "R1", "WK", [("V", "08:35:00"), ("Z", "09:30:00")])
+    _trip(line, "metro", "west", "OR", "WK", [("S", "09:20:00"), ("W", "09:30:00")])
+    _trip(line, "bus", "q2", "R1", "WK", [("V", "09:40:00"), ("Z", "10:35:00")])
+    line.commit()
+    p = LivePlanner(line, cfg=LiveSettings(), now=NOW, airports=())
+    res = p.plan(START, Point(38.9000, -76.9505, "Z"))
+    assert [o["id"] for o in res["options"]] == ["metro:west|bus:q2"]
+    assert res["notice"] == "The next trip leaves at 9:18 AM."
+
+
+def test_a_dropped_option_s_later_trains_do_not_hide_the_one_kept(line):
+    # Every way to Z doubles back to the bus at V. From station M (a long walk west) the
+    # train goes back less than from S, so the S trains are dropped, and the later S train
+    # (a shorter walk, the same bus) must not then rule out the trip from M as well.
+    line.conn.executemany("INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon) "
+                          "VALUES (?, ?, ?, ?, ?)",
+                          [("bus", "Z", "Stop Z", 38.9000, -76.9500),
+                           ("metro", "M", "Station M", 38.9002, -77.0440)])
+    line.conn.executemany("INSERT INTO gtfs_routes (feed_id, route_id, short_name, "
+                          "route_type) VALUES ('metro', ?, ?, 1)",
+                          [("OR", "Orange"), ("GR", "Green")])
+    _trip(line, "metro", "m1", "OR", "WK", [("M", "08:25:00"), ("W", "08:31:00")])
+    _trip(line, "metro", "s1", "GR", "WK", [("S", "08:24:00"), ("W", "08:32:00")])
+    _trip(line, "metro", "s2", "GR", "WK", [("S", "08:28:00"), ("W", "08:36:00")])
+    _trip(line, "bus", "q1", "R1", "WK", [("V", "08:40:00"), ("Z", "09:35:00")])
+    line.commit()
+    p = LivePlanner(line, cfg=LiveSettings(), now=NOW, airports=())
+    res = p.plan(START, Point(38.9000, -76.9505, "Z"), next_trip=False)
+    assert [o["id"] for o in res["options"]] == ["metro:m1|bus:q1"]

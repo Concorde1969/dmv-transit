@@ -241,6 +241,7 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 .count .u { font-size: 15px; color: var(--ink-2); margin-top: 4px; }
 .count.now .n { font-size: 30px; line-height: 1.05; color: var(--live); }
+.count.later .n { font-size: 26px; line-height: 1.05; white-space: nowrap; }
 
 .option .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .option .meta { color: var(--ink-2); font-size: 16px; }

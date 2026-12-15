@@ -19,6 +19,9 @@ Flow (the site owner's design):
    Options whose transfers are all short (``TRIP_SHORT_TRANSFER_MIN``, 10 min) come first;
    options with a longer wait at a transfer (up to ``TRIP_MAX_TRANSFER_WAIT_MIN``) are
    shown only when there is nothing better, so the rider can decide.
+6. Never double back on a vehicle (or bike, or car) when there's another way: when
+   nothing in the window goes straight there (an infrequent bus, say), search later
+   windows, through the next service day, for the first trip that does.
 
 Times are seconds since local midnight of today's service day (trips belonging to
 yesterday's service, e.g. 25:10:00, are shifted by −24 h). Results carry epoch
@@ -30,7 +33,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from transit_mcp import platform_exits
@@ -46,6 +49,13 @@ DAY = 86_400
 # every other one doubles back too.
 BACKTRACK_FREE_M = 500
 BACKTRACK_S_PER_KM = 600
+# A service day's trips run until about this long after its midnight; the search for a
+# later trip goes through the end of the next service day.
+SERVICE_DAY_END_S = 3 * 3600
+# When every trip has to double back, a later trip that doubles back less is offered
+# instead of a sooner one only if it gets there sooner counting each km of doubling
+# back as this much time.
+UNAVOIDABLE_BACKTRACK_S_PER_KM = 3600
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ROUTE_MODES = {0: "tram", 1: "subway", 2: "rail", 3: "bus", 4: "ferry", 5: "cable_tram",
                6: "aerial", 7: "funicular", 11: "trolleybus", 12: "monorail"}
@@ -462,11 +472,15 @@ class LivePlanner:
                     two = [c for c in two if not self._backtrack_m(c)]
                 if two:
                     good = self._choose(cands + two)
-            return [self._describe(c) for c in good]
+            # These are extra ways to go: one that doubles back is never offered (the
+            # trip on foot covers the case where nothing goes straight there).
+            return [self._describe(c) for c in good if not self._backtrack_m(c)]
         finally:
             self.cfg.max_options = saved
 
-    def plan(self, origin: Point, destination: Point) -> dict:
+    def plan(self, origin: Point, destination: Point, *, next_trip: bool = True) -> dict:
+        """Options leaving in the window from now; with ``next_trip``, when none of them
+        goes straight there, the next trip that does (see :meth:`_next_trip`)."""
         o_stops = self.stops_near(origin, "origin")
         d_stops = self.stops_near(destination, "destination")
         self.ends = {"origin": o_stops, "destination": d_stops}   # for the search log
@@ -484,6 +498,36 @@ class LivePlanner:
             return {**base, "options": [], "outcome": "short_walk",
                     "notice": "Your destination is a short walk away."}
 
+        good = self._search(o_stops, d_stops)
+        options, notice, later_trip = [self._describe(c) for c in good], None, None
+        # Nothing in the window goes straight there (an infrequent bus, say): the next
+        # trip that does, later today or on the next service day.
+        if next_trip and (not good or all(self._backtrack_m(c) for c in good)):
+            later, cands = self._next_trip(origin, destination, good)
+            if later is not self:
+                options = [later._describe(c) for c in cands]
+                later_trip = {"none_sooner": not good}
+            elif not good:
+                last_day = self._search_until() - timedelta(days=1)
+                notice = f"No trips from stops near you through {last_day:%A}."
+        if not options and notice is None:
+            notice = f"No trips in the next {_span(self.cfg.window_s)} from stops near you."
+        result = {**base, "options": options,
+                  "outcome": "ok" if options else "no_trips",
+                  "live_checks": self.live_calls,
+                  "live_available": self.realtime is not None and self.realtime.available()}
+        if later_trip:
+            result["next_trip"] = later_trip
+            notice = next_trip_notice(result, self.tz)
+        if notice:
+            result["notice"] = notice
+        return result
+
+    def _search(self, o_stops: list[NearStop], d_stops: list[NearStop], *,
+                straighter: bool = True, two: bool = True) -> list[Candidate]:
+        """The options leaving in the window: direct, then one or two transfers. Two
+        transfers (if ``two``) when nothing simpler works, or (``straighter``) when
+        everything simpler doubles back."""
         direct = self._direct(o_stops, d_stops)
         # "Is there a good direct trip?" counts only ones the rider can actually catch,
         # and compares like the ranking does (a long walk counts against a direct trip).
@@ -496,21 +540,69 @@ class LivePlanner:
         good = self._choose(direct + transfers)
         # Two transfers when nothing simpler works, or when everything simpler doubles
         # back (then only two-transfer trips that don't).
-        if self.cfg.max_transfers >= 2 and (
-                not good or all(self._backtrack_m(c) for c in good)):
-            two = self._two_transfer()
+        if two and self.cfg.max_transfers >= 2 and (
+                not good or straighter and all(self._backtrack_m(c) for c in good)):
+            more = self._two_transfer()
             if good:
-                two = [c for c in two if not self._backtrack_m(c)]
-            if two:
-                good = self._choose(direct + transfers + two)
-        result = {**base, "options": [self._describe(c) for c in good],
-                  "outcome": "ok" if good else "no_trips",
-                  "live_checks": self.live_calls,
-                  "live_available": self.realtime is not None and self.realtime.available()}
-        if not good:
-            result["notice"] = (f"No trips in the next {_span(self.cfg.window_s)} "
-                                "from stops near you.")
-        return result
+                more = [c for c in more if not self._backtrack_m(c)]
+            if more:
+                good = self._choose(direct + transfers + more)
+        return good
+
+    def _search_until(self) -> datetime:
+        """The end of the next service day (its last trips run past midnight)."""
+        day = self.today + timedelta(days=1 if self.now_s >= SERVICE_DAY_END_S else 0)
+        return (datetime.combine(day + timedelta(days=1), time(), self.tz)
+                + timedelta(seconds=SERVICE_DAY_END_S))
+
+    def _later(self, start: datetime) -> LivePlanner:
+        """A planner for a later window: timetable only, sharing what doesn't depend on
+        the day (stops, service calendars, route types)."""
+        p = LivePlanner(self.db, cfg=self.cfg, realtime=None, agencies=self.agencies,
+                        tz=self.tz.key, now=start, airports=self.airports)
+        p._stop_cache, p._services, p._route_types = (self._stop_cache, self._services,
+                                                      self._route_types)
+        return p
+
+    def _next_trip(self, origin: Point, destination: Point, good: list[Candidate]
+                   ) -> tuple[LivePlanner, list[Candidate]]:
+        """When every option in the window doubles back (or there are none), window after
+        window through the end of the next service day: the soonest options that don't
+        double back at all; if every trip has to, the ones that get there first counting
+        each km of doubling back as UNAVOIDABLE_BACKTRACK_S_PER_KM (the window from now,
+        ``good`` on this planner, wins ties). Windows in which nothing reaches a stop
+        near the destination are skipped without a search, and later windows try two
+        transfers only while no trip at all has been found."""
+        def cost(p: LivePlanner, found: list[Candidate]) -> int | None:
+            return min((p._epoch(c.arrive) + p._backtrack_m(c)
+                        * UNAVOIDABLE_BACKTRACK_S_PER_KM // 1000 for c in found), default=None)
+
+        best, best_cost = (self, good), cost(self, good)
+        until = self._search_until()
+        start = self.now + timedelta(seconds=self.cfg.window_s)
+        while start < until:
+            p = self._later(start)
+            o_stops = p.stops_near(origin, "origin")
+            d_stops = p.stops_near(destination, "destination")
+            p._origin, p._destination = origin, destination
+            if p._arrivals_ahead(d_stops):
+                p._start_run(o_stops, d_stops)
+                found = p._search(o_stops, d_stops, straighter=False,
+                                  two=best_cost is None)
+                if found and not any(map(p._backtrack_m, found)):
+                    return p, found
+                c = cost(p, found)
+                if c is not None and (best_cost is None or c < best_cost):
+                    best, best_cost = (p, found), c
+            start += timedelta(seconds=self.cfg.window_s)
+        return best
+
+    def _arrivals_ahead(self, d_stops: list[NearStop]) -> bool:
+        """Whether any vehicle calls at a stop near the destination in this window or
+        the rides after it (no trip can end there otherwise)."""
+        hi = self.now_s + self.cfg.window_s + self.cfg.max_ride_s
+        return any(self.calls_at(feed, [s.stop_id for s in stops], (self.now_s, hi))
+                   for feed, stops in _by_feed(d_stops).items())
 
     def _choose(self, cands: list[Candidate]) -> list[Candidate]:
         """The options to show: one departure per route choice, best first."""
@@ -531,6 +623,8 @@ class LivePlanner:
                 good.append(chosen)
         # Doubling back only when every option does, and then the least of it.
         good = self._least_backtracking(good)
+        # Only the later trains of options still standing compete below.
+        shown_later = [c for c in shown_later if any(c.of is g for g in good)]
         # Long waits at a transfer only when no option has short ones.
         short = [c for c in good if self._feasible(c) == "ok"]
         kept: list[Candidate] = []
@@ -1386,6 +1480,18 @@ def slice_shape(pts: list[tuple[float, float]],
     line += [[lon, lat] for lat, lon in pts[a_seg + 1:b_seg + 1]]
     line.append(at(b_seg, b_t))
     return line
+
+
+def next_trip_notice(result: dict, tz: ZoneInfo) -> str:
+    """What a plan offering a later trip (``next_trip``) says: when its first option
+    leaves. Say it again once the walks are timed along streets (the leave time moves)."""
+    t = datetime.fromtimestamp(result["options"][0]["leave_at"], tz)
+    at = "at " + t.strftime("%I:%M %p").lstrip("0")
+    days = (t.date() - datetime.fromtimestamp(result["now"], tz).date()).days
+    when = at if days == 0 else f"tomorrow {at}" if days == 1 else f"{t:%A} {at}"
+    sooner = (f"No trips in the next {_span(result['window_min'] * 60)}. "
+              if result["next_trip"]["none_sooner"] else "")
+    return f"{sooner}The next trip leaves {when}."
 
 
 def _span(seconds: int) -> str:

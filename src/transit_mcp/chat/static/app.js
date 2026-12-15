@@ -1210,7 +1210,8 @@ function render() {
   const n = shown.length;
   const liveNote = plan.live_available === false ? " Live times are paused; showing the timetable." : "";
   results.innerHTML = (state.note ? `<div class="notice">${esc(state.note)}</div>` : "")
-    + `<div class="status-line">${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}. Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
+    // A later trip (nothing sooner goes straight there) says when it leaves instead.
+    + `<div class="status-line">${plan.next_trip && n ? esc(laterNote(plan, shown[0][0])) : `${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}.`} Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
     + checking
     + saveButton()
     + shown.map(([opt, i]) => optionCard(opt, i)).join("");
@@ -1246,7 +1247,24 @@ function countdown(opt) {
   if (opt.door_to_door) return { cls: "walk", n: `${mins(opt.duration_s)}`, u: opt.mode === "bikeshare" ? "min by bikeshare" : "min by bike" };
   const m = Math.round((opt.leave_at - nowS()) / 60);
   if (m <= 0) return { cls: "now", n: "Now", u: "Leave now" };
+  // Hours away (the next trip when nothing sooner goes straight there): the time, not a count.
+  if (m >= 90) return { cls: "later", n: clock(opt.leave_at), u: `Leave ${dayWord(opt.leave_at)}`, at: true };
   return { cls: "", n: `${m}`, u: `min, leave by ${clock(opt.leave_at)}` };
+}
+
+// "No trips in the next 3 hours. The next trip leaves tomorrow at 5:12 AM." From the card's
+// own leave time (the walk to the first stop is re-timed along streets here).
+function laterNote(plan, opt) {
+  const day = dayWord(opt.leave_at), at = `at ${clock(opt.leave_at)}`;
+  const sooner = plan.next_trip.none_sooner ? `No trips in the next ${span(plan.window_min)}. ` : "";
+  return `${sooner}The next trip leaves ${day === "today" ? at : `${day} ${at}`}.`;
+}
+
+// "today", "tomorrow" or the weekday of a time.
+function dayWord(epoch) {
+  const d = new Date(epoch * 1000), today = new Date();
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86400000);
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : d.toLocaleDateString([], { weekday: "long" });
 }
 
 function span(minutes) {
@@ -1323,7 +1341,7 @@ function optionCard(opt, i) {
   const late = rs.find((l) => l.live && l.delay_s >= 120);
   const tag = opt.live ? `<span class="live-tag">Live</span>` : `<span class="sched-tag">Scheduled</span>`;
   return `<button class="option" type="button" data-i="${i}" aria-pressed="${i === state.selected}"
-      aria-label="Option ${i + 1}: ${c.n === "Now" ? "leave now" : `leave in ${esc(c.n)} minutes, by ${clock(opt.leave_at)}`}. ${esc(rs.map(linesLabel).join(" then "))}. Arrive ${clock(opt.arrive_at)}.">
+      aria-label="Option ${i + 1}: ${c.n === "Now" ? "leave now" : c.at ? `leave ${dayWord(opt.leave_at)} at ${clock(opt.leave_at)}` : `leave in ${esc(c.n)} minutes, by ${clock(opt.leave_at)}`}. ${esc(rs.map(linesLabel).join(" then "))}. Arrive ${clock(opt.arrive_at)}.">
     <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
     <div class="pills">${accessPill(opt, "origin") || `<span class="walk-mins" aria-label="${walk} minutes walking">${ICONS.walk}${walk} min</span>`}${ICONS.chev}${pills}${accessPill(opt, "destination") ? ICONS.chev + accessPill(opt, "destination") : ""}</div>
     <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong>, ${mins(opt.duration_s)} min. ${changes}. ${tag}

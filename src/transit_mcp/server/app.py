@@ -366,7 +366,9 @@ def plan_trip(origin: str, destination: str, depart_at: str | None = None) -> di
     in the 3 hours after the given time from each agency's closest stops (up to about a
     mile's walk; the walking time is part of each option), direct trips first, one
     transfer only when needed, two transfers only when nothing simpler works, and
-    transfers only between stops within 0.3 km. Options with short transfer waits
+    transfers only between stops within 0.3 km. When nothing in those 3 hours gets there
+    without doubling back (an infrequent bus, say), the next trip that does, through the
+    next service day; the notice then says when it leaves. Options with short transfer waits
     (10 minutes or less) come first; a trip with a longer wait is offered only when
     nothing better works. Leaving now, times include live updates where agencies publish
     them; for a later time they are the timetable. At BWI, DCA and IAD a step gives the
@@ -383,7 +385,7 @@ def plan_trip(origin: str, destination: str, depart_at: str | None = None) -> di
             (e.g. "2026-11-02T09:30"). Leave it out to leave now.
     """
     from transit_mcp.planning.describe import brief_option, clock
-    from transit_mcp.planning.live import LivePlanner, LiveSettings
+    from transit_mcp.planning.live import LivePlanner, LiveSettings, next_trip_notice
 
     h = _trip_helpers()
     settings = h["settings"]
@@ -414,6 +416,8 @@ def plan_trip(origin: str, destination: str, depart_at: str | None = None) -> di
 
             route_option(db, _walker(), result["options"][0], result["origin"],
                          result["destination"], start.timestamp(), only_ends=True)
+            if result.get("next_trip"):     # the leave time may have moved
+                result["notice"] = next_trip_notice(result, tz)
 
     return {
         "from": o.label, "to": d.label,

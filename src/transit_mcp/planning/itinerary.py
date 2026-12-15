@@ -58,7 +58,8 @@ def route(db, settings, agencies, origin: Point, dest: Point, day: date, *,
         earliest = None
         for back in LOOK_BACK_MIN:
             start = max(target - timedelta(minutes=back), now)
-            options = _planner(db, settings, agencies, start).plan(origin, dest)["options"]
+            options = _planner(db, settings, agencies, start).plan(
+                origin, dest, next_trip=False)["options"]
             fits = [o for o in options if o["arrive_at"] <= target.timestamp()]
             if fits:
                 comfy = [o for o in fits

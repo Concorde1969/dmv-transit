@@ -189,7 +189,7 @@ def test_arrive_by_picks_the_latest_trip_that_is_in_time(monkeypatch):
     day = TODAY + timedelta(days=3)
     opts = [_opt(8, 30, 9, 0, day), _opt(9, 0, 9, 25, day), _opt(9, 10, 9, 40, day)]
     monkeypatch.setattr(itinerary, "_planner", lambda *a: SimpleNamespace(
-        plan=lambda o, d: {"options": opts}))
+        plan=lambda o, d, **_: {"options": opts}))
     settings = SimpleNamespace(timezone="America/New_York", trip_walk_m_per_min=70)
     far = Point(38.99, -77.10, "Far"), Point(38.85, -76.95, "Museum")
     leg = itinerary.route(None, settings, {}, *far, day, arrive_by="09:30")

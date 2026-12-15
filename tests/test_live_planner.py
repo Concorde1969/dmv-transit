@@ -57,11 +57,11 @@ def net(tmp_db):
     return db
 
 
-def plan(db, end, now=NOW, realtime=None, agencies=None, **cfg):
+def plan(db, end, now=NOW, realtime=None, agencies=None, next_trip=True, **cfg):
     p = LivePlanner(db, cfg=LiveSettings(**cfg), realtime=realtime,
                     agencies=agencies or {}, now=now)
     build_clusters(db)
-    return p.plan(START, end)
+    return p.plan(START, end, next_trip=next_trip)
 
 
 def test_direct_trip_leaving_soon(net):
@@ -87,10 +87,15 @@ def test_later_departures_in_the_next_hour_are_offered(net):
 
 def test_nothing_in_the_next_hour(net):
     _trip(net, "bus", "t2", "R1", "WK", [("A", "09:30:00"), ("C", "09:45:00")])
-    res = plan(net, END_DIRECT)
+    res = plan(net, END_DIRECT, next_trip=False)
     assert res["options"] == [] and "No trips in the next 60 minutes" in res["notice"]
-    res = plan(net, Point(38.9200, -77.0300), now=NOW.replace(hour=5), window_s=3 * 3600)
+    res = plan(net, Point(38.9200, -77.0300), now=NOW.replace(hour=5), window_s=3 * 3600,
+               next_trip=False)
     assert "No trips in the next 3 hours" in res["notice"]
+    # Otherwise the next trip, and when it leaves.
+    res = plan(net, END_DIRECT)
+    assert [o["id"] for o in res["options"]] == ["bus:t2"]
+    assert res["notice"] == "No trips in the next 60 minutes. The next trip leaves at 9:29 AM."
 
 
 def test_stops_farther_than_300_m_are_used_with_their_walk(net):
@@ -110,7 +115,7 @@ def test_only_each_agencys_closest_stops(net):
 
 def test_missed_bus_is_thrown_out(net):
     _trip(net, "bus", "t1", "R1", "WK", [("A", "07:58:00"), ("C", "08:10:00")])
-    assert plan(net, END_DIRECT)["options"] == []
+    assert plan(net, END_DIRECT, next_trip=False)["options"] == []
 
 
 def test_one_transfer_between_stops_under_300_m(net):
@@ -205,7 +210,8 @@ def test_cancelled_trip_is_dropped(net):
     _trip(net, "bus", "t1", "R1", "WK", [("A", "08:06:00"), ("C", "08:20:00")])
     rt = FakeRealtime({("bus", "A"): {"t1": {"dep_s": None, "delay": None, "live": True,
                                               "cancelled": True}}})
-    assert plan(net, END_DIRECT, realtime=rt, agencies=AGENCIES)["options"] == []
+    assert plan(net, END_DIRECT, realtime=rt, agencies=AGENCIES,
+                next_trip=False)["options"] == []
 
 
 def test_no_live_calls_for_feeds_without_realtime(net):
