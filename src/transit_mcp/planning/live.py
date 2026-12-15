@@ -41,6 +41,11 @@ from transit_mcp.planning.airports import AirportLink, load_links
 from transit_mcp.planning.rail_fares import leg_fare
 
 DAY = 86_400
+# Doubling back on a bus, train, bike or car: less than this (around a block) is
+# ignored; more counts this much against a trip, and such a trip is offered only when
+# every other one doubles back too.
+BACKTRACK_FREE_M = 500
+BACKTRACK_S_PER_KM = 600
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ROUTE_MODES = {0: "tram", 1: "subway", 2: "rail", 3: "bus", 4: "ferry", 5: "cable_tram",
                6: "aerial", 7: "funicular", 11: "trolleybus", 12: "monorail"}
@@ -143,6 +148,7 @@ class Candidate:
     # Blue, Orange and Silver from Capitol South to Stadium-Armory, say.
     also: list[tuple[int, Ride]] = field(default_factory=list)
     of: Candidate | None = field(default=None, repr=False, compare=False)  # whose "also"
+    backtrack_m: int | None = field(default=None, repr=False, compare=False)  # cached
 
     @property
     def arrive(self) -> int:
@@ -449,9 +455,13 @@ class LivePlanner:
         self.cfg.max_options = max_options
         try:
             good = self._choose(cands)
-            if not good and self.cfg.max_transfers >= 2:
-                good = self._choose([c for c in self._two_transfer()
-                                     if keep is None or keep(c)])
+            if self.cfg.max_transfers >= 2 and (
+                    not good or all(self._backtrack_m(c) for c in good)):
+                two = [c for c in self._two_transfer() if keep is None or keep(c)]
+                if good:
+                    two = [c for c in two if not self._backtrack_m(c)]
+                if two:
+                    good = self._choose(cands + two)
             return [self._describe(c) for c in good]
         finally:
             self.cfg.max_options = saved
@@ -484,8 +494,15 @@ class LivePlanner:
             transfers = [c for c in transfers if self._score(c)
                          <= best_direct - self.cfg.transfer_only_if_faster_s]
         good = self._choose(direct + transfers)
-        if not good and self.cfg.max_transfers >= 2:
-            good = self._choose(self._two_transfer())
+        # Two transfers when nothing simpler works, or when everything simpler doubles
+        # back (then only two-transfer trips that don't).
+        if self.cfg.max_transfers >= 2 and (
+                not good or all(self._backtrack_m(c) for c in good)):
+            two = self._two_transfer()
+            if good:
+                two = [c for c in two if not self._backtrack_m(c)]
+            if two:
+                good = self._choose(direct + transfers + two)
         result = {**base, "options": [self._describe(c) for c in good],
                   "outcome": "ok" if good else "no_trips",
                   "live_checks": self.live_calls,
@@ -512,6 +529,8 @@ class LivePlanner:
                     c.of = chosen          # an option's own later trains never rule it out
                 shown_later += [c for _, c in later]
                 good.append(chosen)
+        # Doubling back only when every option does, and then the least of it.
+        good = self._least_backtracking(good)
         # Long waits at a transfer only when no option has short ones.
         short = [c for c in good if self._feasible(c) == "ok"]
         kept: list[Candidate] = []
@@ -527,6 +546,15 @@ class LivePlanner:
             elif self._listing_rank(c) < self._listing_rank(kept[twin]):
                 kept[twin] = c
         return self._closest_first(kept)[: self.cfg.max_options]
+
+    def _least_backtracking(self, options: list[Candidate]) -> list[Candidate]:
+        """Options that double back on a vehicle only when every option does; then only
+        those within BACKTRACK_FREE_M of the least doubling back."""
+        if not options:
+            return options
+        least = min(map(self._backtrack_m, options))
+        return [c for c in options if self._backtrack_m(c) <= least + (
+            BACKTRACK_FREE_M if least else 0)]
 
     def _closest_first(self, options: list[Candidate]) -> list[Candidate]:
         """Close stops before sooner departures. When some option starts within a short
@@ -902,6 +930,82 @@ class LivePlanner:
     def _rides_ok(self, c: Candidate) -> bool:
         return self._ride_ok is None or all(self._ride_ok(r) for r in c.rides)
 
+    def _backtrack_m(self, c: Candidate) -> int:
+        """How far the trip doubles back on a bus, train, bike or car (walking to a
+        stop doesn't count), in meters: the Silver Line east to Capitol Heights and
+        then a Blue Line train back west through Stadium-Armory doubles back 3.5 km.
+
+        The larger of: how far a leg goes back the way an earlier leg came (the part
+        of it heading opposite, up to that earlier leg's length), and how far a ride
+        goes out before coming back within a transfer walk of where an earlier leg
+        (or itself) started (a bus around a loop). Under BACKTRACK_FREE_M is 0."""
+        if c.backtrack_m is not None:
+            return c.backtrack_m
+        # Each leg's points, in order: bike or car to the first stop, the rides, bike
+        # or car from the last stop.
+        legs = (self._access_points(c, "origin") + self._ride_points(c)
+                + self._access_points(c, "destination"))
+        legs = [g for g in legs if len(g) >= 2]
+        if not legs:
+            c.backtrack_m = 0
+            return 0
+        lat0 = legs[0][0][0]
+        kx = 111_320.0 * math.cos(math.radians(lat0))
+
+        def xy(p):
+            return ((p[1] - legs[0][0][1]) * kx, (p[0] - lat0) * 111_320.0)
+
+        # Legs heading back the way an earlier one came.
+        vec = []
+        for g in legs:
+            (x0, y0), (x1, y1) = xy(g[0]), xy(g[-1])
+            vec.append((x1 - x0, y1 - y0))
+        retrace = 0.0
+        for i, (ax, ay) in enumerate(vec):
+            n = math.hypot(ax, ay)
+            if n < 1:
+                continue
+            for bx, by in vec[i + 1:]:
+                retrace += min(n, max(0.0, -(ax * bx + ay * by) / n))
+        # Going out and coming back to where a leg started.
+        pts = [xy(p) for g in legs for p in g]
+        starts, k = [], 0
+        for g in legs:
+            starts.append(k)
+            k += len(g)
+        loop = 0.0
+        for s0 in starts:
+            ox, oy = pts[s0]
+            out = 0.0
+            for x, y in pts[s0 + 1:]:
+                d = math.hypot(x - ox, y - oy)
+                out = max(out, d)
+                if d <= self.cfg.transfer_m:
+                    loop = max(loop, out)
+        worst = max(retrace, loop)
+        c.backtrack_m = int(worst) if worst >= BACKTRACK_FREE_M else 0
+        return c.backtrack_m
+
+    def _access_points(self, c: Candidate, end: str) -> list[list[tuple[float, float]]]:
+        """The bike, bikeshare or car legs between the rider's start (or end) and the
+        stop, as (from, to)."""
+        s = self._end_stop(c, end)
+        return [[(leg["from"]["lat"], leg["from"]["lon"]), (leg["to"]["lat"], leg["to"]["lon"])]
+                for leg in ((s.legs or []) if s is not None else [])
+                if leg["mode"] != "walk" and leg.get("from") and leg.get("to")]
+
+    def _ride_points(self, c: Candidate) -> list[list[tuple[float, float]]]:
+        """Each ride's stops from where it's boarded to where it's left."""
+        visits = []
+        for r in c.rides:
+            calls = self.calls_of_trips(r.feed, [r.trip_id])[r.trip_id]
+            visits.append([(r.feed, x.stop_id) for x in calls
+                           if r.board_seq <= x.seq <= r.alight_seq
+                           and abs(x.dep - r.dep) < DAY // 2])
+        self._load_stops([k for v in visits for k in v])
+        return [[(s["lat"], s["lon"]) for s in (self.stop(*k) for k in v)
+                 if s["lat"] is not None] for v in visits]
+
     def _end_stop(self, c: Candidate, end: str) -> NearStop | None:
         ride = c.rides[0] if end == "origin" else c.rides[-1]
         stop = ride.board_stop if end == "origin" else ride.alight_stop
@@ -922,8 +1026,10 @@ class LivePlanner:
         # Earliest arrival, with each transfer counted as 5 extra minutes and walking
         # counted twice (riders would rather wait than walk far; an airport shuttle
         # ride isn't walking).
+        # Doubling back on a vehicle counts against a trip too (BACKTRACK_S_PER_KM).
         return (c.arrive + 300 * (len(c.rides) - 1) + self._extra(c, "origin")
-                + self._extra(c, "destination"))
+                + self._extra(c, "destination")
+                + self._backtrack_m(c) * BACKTRACK_S_PER_KM // 1000)
 
     def _route_type(self, feed: str, route_id: str) -> int:
         key = (feed, route_id)
