@@ -53,6 +53,7 @@ mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/x-protobuf", ".pbf")
 # Missing from some servers' MIME lists:
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 MAX_BODY_BYTES = 8 * 1024
 log = logging.getLogger("transit_mcp.chat")

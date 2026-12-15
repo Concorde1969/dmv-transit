@@ -316,6 +316,7 @@ whenMap((map) => {
 
   function set(next) {
     on = next;
+    dispatchEvent(new CustomEvent("dmv3d", { detail: { on } }));   // station3d.js closes with it
     stopOrbit();
     if (!on) label?.remove();
     button.setAttribute("aria-pressed", String(on));

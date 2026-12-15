@@ -139,6 +139,11 @@ republished as a feed.
   [PMTiles](https://github.com/protomaps/PMTiles) (BSD-3-Clause) and the Protomaps
   basemap styles, fonts and sprites (BSD-3-Clause / OFL), vendored at pinned versions
   under `src/transit_mcp/chat/static/map/`.
+- 3D station guides: [three.js](https://github.com/mrdoob/three.js) r147 (MIT) and the
+  [meshoptimizer](https://github.com/zeux/meshoptimizer) 0.18.1 decoder (MIT), vendored
+  under `src/transit_mcp/chat/static/vendor/three/`. The station models in
+  `static/stations3d/` are unofficial, built in Blender from WMATA's GTFS pathways and
+  u/eable2's DCMetroStationExits platform diagrams.
 - **Location privacy.** "My location" uses the browser's location only after the
   visitor allows it, and only to find nearby stops. The trip search log keeps start and
   end points rounded to about 100 meters, never typed addresses or exact locations.

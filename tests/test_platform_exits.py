@@ -153,6 +153,7 @@ def test_ride_to_dupont_gets_the_q_st_car(tmp_db):
     car = legs[0]["car"]
     assert car["car"] == 3 and car["kind"] == "escalator" and car["to"] == "Q St"
     assert car["elevator_car"] == 1
+    assert car["entrance"].startswith("ENT_")
     assert car["text"] == ("Ride in the 3rd car from the front. It stops by the escalator "
                            "to Q St. The elevator is by the front car.")
     # Toward Glenmont: other platform, train runs the other way; heading south this time.
@@ -173,6 +174,10 @@ def test_change_lines_at_metro_center(tmp_db):
     assert car["to"] == "Red Line trains to Shady Grove" and car["elevator_car"] == 4
     # The Red Line ride ends at Shady Grove: every train arrives the same way.
     assert legs[2]["car"]["car"] == 5 and legs[2]["car"]["kind"] == "escalator"
+
+    # The 3D guide's hooks: the exit's diagram position, and the track at each end.
+    assert car["x"] == 23 and legs[0]["platforms"]["alight"] == {"code": "C01", "side": "eb"}
+    assert legs[2]["platforms"]["board"]["code"] == "A01"
 
 
 def test_no_advice_without_diagrams_or_for_buses(tmp_db):
@@ -207,3 +212,35 @@ def test_trip_words_and_station_guide(tmp_db):
     assert [e["elevator"] for e in guide["street_entrances"]] == [True, False]
     only = px.platform_guide(db, "Metro Center", toward="Glenmont")
     assert [lv["level"] for lv in only["levels"]] == ["Metro Center (Upper Level)"]
+
+
+def test_reagan_nationals_headings_are_swapped():
+    # Its diagram has Franconia-Springfield trains on the left-running track, which runs
+    # north there; the ingest puts them on the other track.
+    files = dict(FILES, **{"Stations.csv": STATIONS + "Washington National Airport,,,,,TRUE,TRUE,,,"
+                           "Gap Island,Franconia-Springfield/Huntington,Greenbelt/Largo,w\n"})
+    stations = [{"code": c, "name": n, "lines": ls} for c, n, ls, *_ in WMATA]
+    stations.append({"code": "C10", "name": "Ronald Reagan Washington National Airport",
+                     "lines": ["BL", "YL"]})
+    files["Stations.csv"] = files["Stations.csv"].replace(
+        "Washington National Airport,,", "Washington National Airport,Ronald Reagan Washington National Airport,", 1)
+    lay = next(x for x in parse(files, stations)["layouts"] if x["code"] == "C10")
+    assert lay["wb_dir"] == "Greenbelt/Largo" and lay["eb_dir"] == "Franconia-Springfield/Huntington"
+    dupont = next(x for x in parse(FILES, stations)["layouts"] if x["code"] == "A03")
+    assert dupont["wb_dir"] == "Shady Grove"
+
+
+def test_car_advice_by_airline(tmp_db):
+    db = _db(tmp_db)
+    leg = _ride("A01", "A03", "Shady Grove")
+    exits = [{"who": "Airline A", "entrance": "ENT_A03_N", "default": False, "text": "north"},
+             {"who": "Everyone else", "entrance": "ENT_A03_S", "default": True, "text": "south"}]
+    legs = [leg, {"mode": "walk", "airport": {"exits": exits}}]
+    px.annotate(db, legs, None)
+    ch = leg.get("car_choices")
+    assert ch and [c["who"] for c in ch] == ["Airline A", "Everyone else"]
+    assert leg["car"] is ch[1]["car"]
+    assert [c["car"]["entrance"] for c in ch] == ["ENT_A03_N", "ENT_A03_S"]
+    from transit_mcp.planning.describe import _car_words
+    words = _car_words(leg)
+    assert "Airline A: Ride in" in words and "Everyone else: Ride in" in words

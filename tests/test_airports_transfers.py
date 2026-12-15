@@ -113,6 +113,12 @@ def test_the_three_airports_load():
     assert links["DCA"].mode == links["IAD"].mode == "walkway" and links["IAD"].minutes == 5
     assert bwi.at_airport(39.1774, -76.6684) and not bwi.at_airport(39.1923, -76.6946)
     assert "baggage claim" in bwi.info("origin")["text"]
+    # Reagan National: the way through the station by airline, both ways.
+    dca = links["DCA"].info("destination")["exits"]
+    assert [(e["who"], e["entrance"], e["default"]) for e in dca] == [
+        ("American Airlines", "ENT_C10_N", False), ("Any other airline", "ENT_C10_S", True)]
+    assert "north end" in dca[0]["text"] and "Terminal 1" in dca[1]["text"]
+    assert "exits" not in bwi.info("origin")
 
 
 def test_headway_trips_become_one_trip_per_run(tmp_db):

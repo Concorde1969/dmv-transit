@@ -20,7 +20,8 @@ def brief_option(opt: dict, tz: ZoneInfo) -> dict:
             steps.append(f"{'free airport shuttle' if a['mode'] == 'shuttle' else 'walk'} "
                          f"about {round(leg['duration_s'] / 60)} min between the "
                          f"{a['name']} terminal and {a['station']}: {a['text']} "
-                         f"(directions from {a['source']})")
+                         f"(directions from {a['source']})"
+                         + "".join(f"; {e['text']}" for e in a.get("exits") or []))
         elif leg["mode"] == "walk":
             steps.append(f"walk {round(leg['duration_s'] / 60)} min"
                          + (f" (wait {round(leg['wait_s'] / 60)} min)"
@@ -58,6 +59,10 @@ def _car_words(leg: dict) -> str:
         return ""
     from transit_mcp.platform_exits import advice_words
 
+    choices = leg.get("car_choices")
+    if choices:                 # by airline, at an airport (Reagan National)
+        return "; where to ride: " + "; ".join(
+            f"{c['who']}: {advice_words(c['car'])}" for c in choices)
     return f"; where to ride: {advice_words(car)}"
 
 

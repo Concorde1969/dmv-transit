@@ -276,7 +276,7 @@ def entrances(db, feed: str, stop_id: str) -> list[dict]:
         "SELECT stop_id, name, lat, lon, wheelchair_boarding FROM gtfs_stops WHERE feed_id = ? "
         "AND parent_station = ? AND location_type = 2 AND lat IS NOT NULL",
         (feed, station)).fetchall()
-    return [{"name": _entrance_name(r["name"]), "lat": r["lat"], "lon": r["lon"],
+    return [{"name": _entrance_name(r["name"]), "lat": r["lat"], "lon": r["lon"], "stop_id": r["stop_id"],
              "elevator": "elevator" in (r["name"] or "").lower()
              or r["wheelchair_boarding"] == 1} for r in rows]
 

@@ -34,6 +34,7 @@ class AirportLink:
     every_min: int | None = None
     night_every_min: int | None = None
     night: tuple[int, int] | None = None   # seconds since midnight
+    exits: tuple[dict, ...] = ()           # by airline: who, entrance, to_station, ...
 
     def at_airport(self, lat: float, lon: float) -> bool:
         return haversine_m(lat, lon, *self.terminal) <= self.area_m
@@ -53,12 +54,28 @@ class AirportLink:
         return {"code": self.code, "name": self.name, "mode": self.mode,
                 "station": self.station_name, "terminal": list(self.terminal),
                 "text": self.to_station if end == "origin" else self.from_station,
-                "source": self.source}
+                "source": self.source,
+                **({"exits": [{"who": e["who"], "entrance": e["entrance"],
+                               "default": bool(e.get("default")),
+                               "text": e["to_station" if end == "origin" else "from_station"]}
+                              for e in self.exits]} if self.exits else {})}
 
 
 def _clock(text: str) -> int:
     h, m = text.split(":")
     return int(h) * 3600 + int(m) * 60
+
+
+def _exits(path: Path, a: dict) -> list[dict]:
+    exits = a.get("exits", [])
+    for e in exits:
+        missing = {"who", "entrance", "to_station", "from_station"} - set(e)
+        if missing:
+            raise ValueError(f"{path}: {a['code']}: an exit lacks {', '.join(sorted(missing))}")
+    if exits and sum(bool(e.get("default")) for e in exits) != 1:
+        raise ValueError(f"{path}: {a['code']}: exactly one exit must be the default")
+    return [{**e, "to_station": " ".join(e["to_station"].split()),
+             "from_station": " ".join(e["from_station"].split())} for e in exits]
 
 
 @lru_cache(maxsize=4)
@@ -77,5 +94,6 @@ def load_links(path: Path = DEFAULT_FILE) -> tuple[AirportLink, ...]:
             from_station=" ".join(a["from_station"].split()), source=a["source"],
             minutes=a.get("minutes"), every_min=a.get("every_min"),
             night_every_min=a.get("night_every_min"),
-            night=(_clock(night[0]), _clock(night[1])) if night else None))
+            night=(_clock(night[0]), _clock(night[1])) if night else None,
+            exits=tuple(_exits(path, a))))
     return tuple(out)

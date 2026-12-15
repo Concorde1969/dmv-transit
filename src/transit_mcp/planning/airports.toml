@@ -13,6 +13,9 @@
 #                 night_every_min between night[0] and night[1]
 #   to_station    instructions, terminal -> station
 #   from_station  instructions, station -> terminal
+#   [[airport.exits]]  which way through the station, by airline: `who`, the GTFS
+#                 `entrance` to use, `to_station` / `from_station` words, and one
+#                 `default` (the advice a trip shows first)
 
 [[airport]]
 code = "BWI"
@@ -53,6 +56,22 @@ from_station = """For Terminal 2, go to either end of the platform and cross the
 bridge to the concourse level (the elevator is at the center of the platform). For \
 Terminal 1, cross the bridge into Terminal 2, then walk on to Terminal 1."""
 source = "https://www.flyreagan.com/metro"
+
+# By airline (from the site's owner, 2026-12-14): the Metro platform is beside Terminal 2,
+# and Terminal 1 is reached by walking through Terminal 2. American Airlines flyers use
+# the north entrance; everyone else, in either terminal, the south one.
+[[airport.exits]]
+who = "American Airlines"
+entrance = "ENT_C10_N"
+to_station = "Flying American Airlines: take the bridge at the north end of Terminal 2 to the station."
+from_station = "Flying American Airlines: leave the platform at its north end and cross the bridge into Terminal 2."
+
+[[airport.exits]]
+who = "Any other airline"
+entrance = "ENT_C10_S"
+default = true
+to_station = "Any other airline: take the bridge at the south end of Terminal 2 to the station (from Terminal 1, walk through Terminal 2 to it first)."
+from_station = "Any other airline: leave the platform at its south end and cross the bridge into Terminal 2; for Terminal 1, keep walking through Terminal 2."
 
 [[airport]]
 code = "IAD"

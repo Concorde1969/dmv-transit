@@ -272,7 +272,7 @@ def exit_choice(lay, egs: list[dict], door_xs, side: str, *, door: dict | None =
             or next((e for e in walks if e["icon"] == "esc"), None)
             or walks[0])
     out = {"purpose": "exit", "car": car_at(door_xs, best["x"], flip),
-           "kind": KIND[best["icon"]]}
+           "kind": KIND[best["icon"]], "x": best["x"]}
     if lifts:
         lift_groups: dict[str, list[dict]] = {}
         for e in lifts:
@@ -285,6 +285,7 @@ def exit_choice(lay, egs: list[dict], door_xs, side: str, *, door: dict | None =
         elif label and len(lifts) > 1:
             pick = min(lifts, key=lambda e: abs(e["x"] - best["x"]))
         out["elevator_car"] = car_at(door_xs, pick["x"], flip)
+        out["elevator_x"] = pick["x"]
     return finish(out, label)
 
 
@@ -305,13 +306,14 @@ def transfer_choice(lay, egs: list[dict], door_xs, side: str, next_lines: set[st
         return None
     best = next((e for e in walks if e["icon"] == "esc"), walks[0])
     out = {"purpose": "transfer", "car": car_at(door_xs, best["x"], flip),
-           "kind": KIND[best["icon"]]}
+           "kind": KIND[best["icon"]], "x": best["x"]}
     lifts = [e for e in egs if e["icon"] == "el"
              and re.search(r"platform|all destinations", e["label"] or "", re.I)
              and "street" not in (e["label"] or "").lower()] \
         or [e for e in egs if e["icon"] == "el" and leads(e)]
     if lifts:
         out["elevator_car"] = car_at(door_xs, lifts[0]["x"], flip)
+        out["elevator_x"] = lifts[0]["x"]
     return finish(out, best["label"])
 
 
@@ -363,9 +365,16 @@ def leg_car(db, leg: dict, nxt: dict | None, toward: tuple[float, float] | None,
     if toward:
         door, lift = pick_entrance(entrances(db, "wmata", leg["alight"]["stop_id"]), toward)
     drop = set(re.findall(r"[a-z0-9]+", " ".join(norm(n) for n in _names(db, alight))))
-    return exit_choice(lay, egs, door_xs, side, door=door, lift=lift, toward=toward,
-                       station=(st["lat"], st["lon"]) if st and st["lat"] else None,
-                       drop=drop)
+    out = exit_choice(lay, egs, door_xs, side, door=door, lift=lift, toward=toward,
+                      station=(st["lat"], st["lon"]) if st and st["lat"] else None,
+                      drop=drop)
+    if out and door:
+        # Which street entrance the trip leaves by (GTFS ids): the 3D guides draw the way there.
+        out["entrance"] = door.get("stop_id")
+        step_free = door if door.get("elevator") else lift
+        if step_free:
+            out["elevator_entrance"] = step_free.get("stop_id")
+    return out
 
 
 def annotate(db, legs: list[dict], destination: tuple[float, float] | None) -> None:
@@ -386,10 +395,55 @@ def annotate(db, legs: list[dict], destination: tuple[float, float] | None) -> N
                 (_ll(x.get("to")) for x in legs[i + 1:] if _ll(x.get("to"))), None)
         try:
             car = leg_car(db, leg, nxt, toward, door_xs)
+            sides = leg_platforms(db, leg)
         except sqlite3.Error:
-            car = None
+            car = sides = None
         if car:
             leg["car"] = car
+        if sides:
+            leg["platforms"] = sides
+        if not nxt:
+            _airline_cars(db, leg, legs[i + 1:], door_xs)
+
+
+def _airline_cars(db, leg: dict, after: list[dict], door_xs) -> None:
+    """At an airport whose way through the station depends on the airline (Reagan
+    National: American at the north end, everyone else the south), car advice for each:
+    ``leg["car_choices"]``, with ``leg["car"]`` the default's."""
+    exits = next((x["airport"].get("exits") for x in after if x.get("airport")), None)
+    if not exits:
+        return
+    from transit_mcp.walking import entrances
+
+    ents = {e["stop_id"]: e for e in entrances(db, "wmata", leg["alight"]["stop_id"])}
+    choices = []
+    for ex in exits:
+        ent = ents.get(ex["entrance"])
+        try:
+            car = leg_car(db, leg, None, (ent["lat"], ent["lon"]), door_xs) if ent else None
+        except sqlite3.Error:
+            car = None
+        if not car:
+            return                  # all or nothing: half the airlines' advice would mislead
+        choices.append({"who": ex["who"], "default": ex["default"], "car": car})
+    leg["car_choices"] = choices
+    leg["car"] = next(c["car"] for c in choices if c["default"])
+
+
+def leg_platforms(db, leg: dict) -> dict | None:
+    """Which track the ride uses at each end, in u/eable2's terms (``wb`` or ``eb``), with
+    the station level's code: the 3D station guides pick the train to show from it."""
+    board, alight = (station_code((leg.get(k) or {}).get("stop_id")) for k in ("board", "alight"))
+    if not board or not alight:
+        return None
+    ahead, behind = line_ends(db, board, alight)
+    out = {}
+    for end, code in (("board", board), ("alight", alight)):
+        lay = layout(db, code)
+        side = arrival_side(lay, [leg.get("headsign") or "", *ahead], behind) if lay else None
+        if side:
+            out[end] = {"code": code, "side": side}
+    return out or None
 
 
 def finish(out: dict, label: str | None) -> dict:

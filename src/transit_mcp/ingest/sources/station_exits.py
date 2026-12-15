@@ -31,6 +31,12 @@ LINE_COLUMNS = {"hasRD": "RD", "hasGR": "GR", "hasYL": "YL", "hasBL": "BL",
                 "hasOR": "OR", "hasSV": "SV"}
 PLATFORM_TYPES = {"Island", "Side", "Gap Island", "Terminus WB", "Terminus EB"}
 ICONS = {"esc", "stair", "el", "exit"}
+# Diagrams whose direction headings are on the wrong tracks. Reagan National: its exit
+# labels (Terminal 1 and the A gates at the right-hand end, the C/D/E gates at the left)
+# and its north arrow put north on the left, and riders for the American Airlines gates
+# use the north end; but the headings have Franconia-Springfield and Huntington trains
+# running left, i.e. north. They run south (GTFS: toward Potomac Yard).
+SWAP_DIRECTIONS = {"Washington National Airport"}
 
 
 class StationExitsOptions(BaseModel):
@@ -68,11 +74,13 @@ def parse(files: dict[str, str], stations: list[dict]) -> dict:
         if not code or r["platformType"] not in PLATFORM_TYPES:
             continue
         by_name[norm(r["nameStd"])] = code
+        swap = r["nameStd"] in SWAP_DIRECTIONS
         if r.get("nameAlt"):
             by_name.setdefault(norm(r["nameAlt"]), code)
         layouts.append({"code": code, "name": r["nameStd"], "name_alt": r.get("nameAlt") or None,
-                        "platform_type": r["platformType"], "wb_dir": r.get("WBDir") or None,
-                        "eb_dir": r.get("EBDir") or None,
+                        "platform_type": r["platformType"],
+                        "wb_dir": r.get("EBDir" if swap else "WBDir") or None,
+                        "eb_dir": r.get("WBDir" if swap else "EBDir") or None,
                         "compass_n": (r.get("compassN") or "").strip().lower() or None})
 
     def level_key(name: str) -> str:

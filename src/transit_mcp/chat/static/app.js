@@ -655,11 +655,67 @@ function moveStep(leg, idx, legs, plan) {
 }
 
 // Which Metro car stops by the escalator (or elevator) the rider needs next.
-function carNote(leg) {
+function carNote(leg, legs = []) {
+  if (leg.car_choices?.length) return airlineNote(leg, legs);
   const c = leg.car;
-  if (!c?.text) return "";
-  return `<br><span class="car-note">${ICONS.rail}${esc(c.text)}</span>`;
+  return (c?.text ? `<br><span class="car-note">${ICONS.rail}${esc(c.text)}</span>` : "") + station3dLinks(leg, legs);
 }
+
+// At an airport where the way out depends on the airline (Reagan National: American at the
+// north end, everyone else the south), the rider picks theirs; the choice is remembered.
+const airlineKey = (leg) => `dmv.airline.${leg.platforms?.alight?.code || leg.alight?.name}`;
+function airlineNote(leg, legs) {
+  const ch = leg.car_choices, key = airlineKey(leg);
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch { /* storage off */ }
+  let pick = ch.findIndex((c) => c.who === saved);
+  if (pick < 0) pick = Math.max(0, ch.findIndex((c) => c.default));
+  const tabs = ch.map((c, i) => `<button class="airline-btn" type="button" data-airline="${i}" aria-pressed="${i === pick}">${esc(c.who)}</button>`).join("");
+  const panels = ch.map((c, i) => `<span class="airline-panel" data-airline-panel="${i}"${i === pick ? "" : " hidden"}><span class="car-note">${ICONS.rail}${esc(c.car.text)}</span>${
+    station3dLinks(leg, legs, { only: "alight", car: c.car, who: c.who })}</span>`).join("");
+  return `<span class="airline-note" data-airline-key="${esc(key)}"><br><span class="airline-ask">Your airline?</span>`
+    + `<span class="airline-pick" role="group" aria-label="Your airline">${tabs}</span>${panels}</span>`
+    + station3dLinks(leg, legs, { only: "board" });
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-airline]");
+  const box = b?.closest(".airline-note");
+  if (!box) return;
+  const i = b.dataset.airline;
+  box.querySelectorAll("[data-airline]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  box.querySelectorAll("[data-airline-panel]").forEach((p) => { p.hidden = p.dataset.airlinePanel !== i; });
+  try { localStorage.setItem(box.dataset.airlineKey, b.textContent); } catch { /* storage off */ }
+});
+
+// "See it in 3D" for the stations at either end of a Metro ride that have a model (station3d.js).
+function station3dLinks(leg, legs = [], { only = null, car = leg.car, who = null } = {}) {
+  const p = leg.platforms, has = window.dmvStation3d?.has, model = window.dmvStation3d?.model;
+  if (!p || !has) return "";
+  // Changing trains here: the next ride's platform and car, so the guide can draw the way there.
+  const nextRide = legs.slice(legs.indexOf(leg) + 1).find((l) => l.mode === "ride");
+  const nb = nextRide?.platforms?.board;
+  const next = nb && p.alight && model(nb.code) && model(nb.code) === model(p.alight.code)
+    ? { at: nb, car: nextRide.car?.car ?? null } : null;
+  const out = [];
+  if (p.board && has(p.board.code) && only !== "alight") out.push(["board", p.board, `See the platform at ${leg.board.name} in 3D`]);
+  if (p.alight && has(p.alight.code) && only !== "board") out.push(["alight", p.alight, who ? "See your way out in 3D" : `See ${leg.alight.name} in 3D`]);
+  return out.map(([end, at, label]) => {
+    const text = car?.text && who && end === "alight" ? `${who}: ${car.text}` : car?.text;
+    const data = { end, at, ...(car ? { car, carText: text } : {}), ...(end === "alight" && next ? { next } : {}) };
+    return `<br><button class="btn small quiet st3d-open" type="button" data-st3d="${esc(JSON.stringify(data))}">${ICONS.rail}${esc(label)}</button>`;
+  }).join("");
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-st3d]");
+  if (!b) return;
+  e.preventDefault();
+  try {
+    const data = JSON.parse(b.dataset.st3d);
+    window.dmvPanel.minimize();          // on a phone, the map needs the screen
+    window.dmvStation3d?.open(data);
+    track("station_3d", { search_id: state.searchId, detail: { end: data.end, code: data.at?.code } });
+  } catch { /* a malformed button: nothing to open */ }
+});
 
 // How the bike rides along on a bus or train (each agency's own rule).
 function bikeNote(leg) {
@@ -1219,6 +1275,8 @@ function airportStep(leg, next) {
     ? (toStation ? `Free ${a.code} shuttle to ${a.station}, about ${m} min` : `Free ${a.code} shuttle to the terminal, about ${m} min`)
     : (toStation ? `Walk about ${m} min to ${leg.to.name}` : `Walk about ${m} min into ${a.name}`);
   const leaves = toStation && next ? ` Your ${isRail(next) ? "train" : "bus"} leaves at ${clock(next.board.expected)}.` : "";
+  // By airline where that decides the way (Reagan National), in place of the airport's general words.
+  if (a.exits?.length) return { cls: "walk", title, html: true, sub: a.exits.map((e) => esc(e.text)).join("<br>") + esc(leaves) };
   return { cls: "walk", title, sub: `${a.text}${leaves} (Directions from the airport's website.)` };
 }
 
@@ -1322,7 +1380,7 @@ function tripSteps(opt) {
       const which = leg.also?.length ? ` (${esc(routeLabel(leg))}${leg.headsign ? ` toward ${esc(leg.headsign)}` : ""})` : "";
       steps.push({ cls: "ride", color: leg.color,
         title: leg.also?.length ? `${linesLabel(leg)} train` : `${routeLabel(leg)}${leg.headsign ? ` toward ${leg.headsign}` : ""}`,
-        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>${carNote(leg)}${bikeNote(leg)}`,
+        sub: `${esc(leg.agency_name)}. Leaves <span class="time">${clock(leg.board.expected)}</span> from ${esc(leg.board.name)}${which}${delay} ${leg.live ? '<span class="live-tag">Live</span>' : '<span class="sched-tag">Scheduled</span>'}${others}<br>Ride ${plural(leg.stops, "stop", "stops")}, get off at ${esc(leg.alight.name)} around <span class="time">${clock(leg.alight.expected)}</span>${carNote(leg, legs)}${bikeNote(leg)}`,
         html: true });
     }
     steps[steps.length - 1].leg = idx;

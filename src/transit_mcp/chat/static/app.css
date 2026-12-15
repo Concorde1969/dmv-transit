@@ -447,6 +447,11 @@ details.trace summary { cursor: pointer; }
 .mode-mins { color: var(--c); font-weight: 700; }
 .mode-mins svg { color: var(--c); }
 .mode-note, .bike-note, .car-note { color: var(--ink-2); font-weight: 600; }
+.airline-ask { display: inline-block; margin-top: 6px; font-weight: 600; color: var(--ink-2); }
+.airline-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.airline-btn { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line, #cfd8d3); background: #fff; color: var(--ink-2); cursor: pointer; }
+.airline-btn[aria-pressed="true"] { border-color: var(--action); background: var(--live-tint); color: var(--ink); }
+.airline-panel[hidden] { display: none; }
 .mode-note svg, .bike-note svg, .car-note svg { vertical-align: -3px; margin-right: 5px; color: var(--action); }
 .modes-status { display: flex; align-items: center; gap: 8px; }
 .modes-status svg { color: var(--action); animation: modes-pulse 1.4s ease-in-out infinite; }
@@ -920,3 +925,35 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
 .maplibregl-ctrl-group .map3d-btn[aria-pressed="true"] { background: var(--action); color: #fff; }
 .map3d-pop .maplibregl-popup-content { padding: 10px 30px 10px 14px; font-size: 15px; line-height: 1.35;
   border-radius: 12px; }
+
+/* 3D station guides (station3d.js) */
+.st3d-open { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; }
+.st3d-open svg { width: 16px; height: 16px; }
+.st3d-card { position: absolute; top: 72px; right: 12px; z-index: 3; width: min(340px, calc(100vw - 24px));
+  background: var(--panel); color: var(--ink); border-radius: 12px; padding: 12px 14px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 14px; line-height: 1.4; }
+.st3d-card p { margin: 6px 0 0; }
+.st3d-loading { font-weight: 600; }
+.st3d-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st3d-head h2 { font-size: 16px; margin: 0; }
+.st3d-head h2 span { font-weight: 500; color: var(--ink-2, #4a524f); }
+.st3d-close { border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: inherit;
+  width: 36px; height: 36px; border-radius: 8px; }
+.st3d-close:hover { background: rgba(0,0,0,.06); }
+.st3d-dir { font-weight: 600; }
+.st3d-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
+.st3d-key > span { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.st3d-sw { display: inline-block; width: 18px; height: 6px; border-radius: 3px; }
+.st3d-fine { font-size: 12px; color: var(--ink-2, #4a524f); }
+.st3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.st3d-lb { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 12px/1.2 system-ui, sans-serif;
+  padding: 3px 7px; border-radius: 6px; background: rgba(255,255,255,.92); color: #1d2321;
+  box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.st3d-lb.car, .st3d-lb.exit { background: #d4122e; color: #fff; }
+.st3d-lb.soft { background: rgba(255,255,255,.75); font-weight: 500; }
+.st3d-lb.ent { background: #2b2421; color: #fff; }
+@media (max-width: 720px) {
+  .st3d-card { top: 96px; left: 12px; right: 12px; width: auto; }
+  .st3d-card { padding: 10px 12px; font-size: 13px; }
+  .st3d-fine { font-size: 11px; }
+}
