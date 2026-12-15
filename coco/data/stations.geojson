@@ -160,15 +160,15 @@
     "name": "Broncos Stadium",
     "city": "Denver",
     "status": "event",
-    "location": "Burnham Yard, the proposed Broncos stadium site between W 6th and W 13th Aves",
+    "location": "West edge of Burnham Yard on the BNSF/UP main line along I-25, near W 7th Ave & Umatilla St (Broncos' Burnham Yard site plan, Aug 2026)",
     "order": 9,
-    "mile": 72.7
+    "mile": 72.6
    },
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -105.004876,
-     39.729197
+     -105.010989,
+     39.7281
     ]
    }
   },
@@ -181,13 +181,13 @@
     "status": "event",
     "location": "I-25 & S. Broadway, by the RTD station, for Denver Summit FC",
     "order": 10,
-    "mile": 74.7
+    "mile": 74.8
    },
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -104.990751,
-     39.701669
+     -104.990902,
+     39.701634
     ]
    }
   },

@@ -29,6 +29,7 @@ nodes = {e["id"]: (e["lat"], e["lon"]) for e in els if e["type"] == "node"}
 ways = [e for e in els if e["type"] == "way"]
 adj = {}
 segs = []  # (a_id, b_id) for snapping
+main_segs = []  # segments of main lines only, for waypoints that must sit on the main line
 for w in ways:
     t = w.get("tags", {})
     if t.get("usage") == "tourism" or t.get("railway:preserved") == "yes":
@@ -42,12 +43,14 @@ for w in ways:
         adj.setdefault(a, []).append((b, d))
         adj.setdefault(b, []).append((a, d))
         segs.append((a, b))
+        if t.get("usage") == "main":
+            main_segs.append((a, b))
 
 
-def snap(p):
-    """Nearest point on the rail network: (point, nearest node id)."""
+def snap(p, pool=None):
+    """Nearest point on the rail network (or on `pool`'s segments): (point, nearest node id)."""
     best = None
-    for a, b in segs:
+    for a, b in pool or segs:
         A, B = nodes[a], nodes[b]
         if abs(A[0] - p[0]) > 0.03 or abs(A[1] - p[1]) > 0.03:
             continue
@@ -176,11 +179,14 @@ add("trinidad", "Trinidad", "Trinidad", (37.1723138, -104.5084575),
 
 # Special-event stations (stations page corridor map, marked with an asterisk). Pending
 # host-railroad coordination, so they are placed on the routed line rather than used as
-# routing waypoints (Burnham Yard's own spur tracks would otherwise pull the route in).
+# routing waypoints. The exception is `via`: the leg into that station routes through the
+# anchor's nearest main-line track, so the line passes the platform (main lines only, so
+# Burnham Yard's own spur tracks can't pull the route in).
 EVENT = []
 EVENT.append(dict(id="broncos-stadium", name="Broncos Stadium", city="Denver",
-                  anchor=(39.72916, -105.00506), shift=0, status="event",
-                  how="Burnham Yard, the proposed Broncos stadium site between W 6th and W 13th Aves"))
+                  anchor=(39.7281, -105.0110), shift=0, status="event", via="littleton",
+                  how="West edge of Burnham Yard on the BNSF/UP main line along I-25, near W 7th Ave "
+                      "& Umatilla St (Broncos' Burnham Yard site plan, Aug 2026)"))
 EVENT.append(dict(id="south-broadway", name="South Broadway", city="Denver",
                   anchor=(39.70172, -104.99021), shift=0, status="event",
                   how="I-25 & S. Broadway, by the RTD station, for Denver Summit FC"))
@@ -188,6 +194,10 @@ EVENT.append(dict(id="south-broadway", name="South Broadway", city="Denver",
 # ---------------------------------------------------------------- route + place
 for s in S:
     s["snap"], s["node"], s["off"] = snap(s["anchor"])
+VIA = {}  # station id -> rail nodes the leg into it must pass
+for e in EVENT:
+    if e.get("via"):
+        VIA.setdefault(e["via"], []).append(snap(e["anchor"], main_segs)[1])
 
 def walk_north(n, metres):
     """Follow the track north from node n (the line's end runs past the terminal platform)."""
@@ -209,7 +219,10 @@ for a, b in zip([tail] + S, S):
         pts = [nodes[n] for n in route(a["node"], b["node"])]
         line.extend(pts)
         continue
-    p = route(a["node"], b["node"])
+    stops = [a["node"], *VIA.get(b["id"], []), b["node"]]
+    p = [stops[0]]
+    for u, v in zip(stops, stops[1:]):
+        p += route(u, v)[1:]
     pts = [nodes[n] for n in p]
     start = len(line)
     line.extend(pts if not line else pts[1:])
