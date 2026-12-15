@@ -306,8 +306,11 @@ class LivePlanner:
                 elif link.minutes:
                     walk, shuttle = link.minutes * 60, 0
                 else:
-                    walk, shuttle = self.walk_s(haversine_m(*link.terminal, row["lat"],
-                                                            row["lon"])), 0
+                    # Along the walk drawn inside the airport if there is one (to the rider's
+                    # own point), else straight from the terminal.
+                    drawn = link.walk_m(p.lat, p.lon)
+                    walk, shuttle = self.walk_s(drawn if drawn is not None else haversine_m(
+                        *link.terminal, row["lat"], row["lon"])), 0
                 out.append(NearStop(row["feed_id"], row["stop_id"],
                                     row["parent_name"] or row["name"], row["lat"], row["lon"],
                                     walk, link=link, link_s=shuttle))

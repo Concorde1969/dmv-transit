@@ -451,6 +451,23 @@ function addTripLayers() {
 }
 
 const SHUTTLE_COLOR = "#0F7368";
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (a[1] - b[1]) * 111320);
+
+// The walk drawn inside an airport (airport_paths.json) for the rider's airline: of that
+// airline's walks, the one whose terminal end is nearest where the rider is going (or
+// coming from). Without arguments: whether the leg has any.
+function airportWalk(leg, target, from) {
+  const exits = leg.airport?.exits;
+  if (!exits?.length) return null;
+  const saved = savedAirline();
+  const ex = exits.find((e) => e.who === saved) || exits.find((e) => e.default) || exits[0];
+  if (!ex.paths?.length) return null;          // not drawn for this airline yet: a straight line
+  if (!target) return true;
+  const toStation = Boolean(leg.to);           // terminal -> station: the walk starts in the terminal
+  const end = toStation ? from : target;
+  const tip = (p) => (toStation ? p.coords[0] : p.coords[p.coords.length - 1]);
+  return ex.paths.reduce((a, b) => (metres(tip(a), end) <= metres(tip(b), end) ? a : b)).coords;
+}
 const lineOf = (coords, props) => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
 const pt = (p) => [p.lon, p.lat];
 
@@ -474,6 +491,14 @@ function optionFeatures(opt) {
         feats.push(line([terminal, pt(d)], { kind: "walk" }));
         prev = pt(d);
       }
+    } else if (leg.mode === "walk" && airportWalk(leg)) {
+      // Inside the airport: the walk drawn for the rider's airline, not a straight line.
+      const target = leg.to ? pt(leg.to) : pt(d);
+      const from = leg.from ? pt(leg.from) : prev;
+      const path = airportWalk(leg, target, from);
+      const near = (a, b) => metres(a, b) < 40;
+      feats.push(line([...(near(from, path[0]) ? [] : [from]), ...path, ...(near(path[path.length - 1], target) ? [] : [target])], { kind: "walk" }));
+      prev = target;
     } else if (leg.mode === "walk" || LEG_MODE[leg.mode]) {
       const target = leg.to ? pt(leg.to) : pt(d);
       const from = leg.from ? pt(leg.from) : prev;
@@ -663,11 +688,13 @@ function carNote(leg, legs = []) {
 
 // At an airport where the way out depends on the airline (Reagan National: American at the
 // north end, everyone else the south), the rider picks theirs; the choice is remembered.
-const airlineKey = (leg) => `dmv.airline.${leg.platforms?.alight?.code || leg.alight?.name}`;
+const AIRLINE_KEY = "dmv.airline";
+function savedAirline() {
+  try { return localStorage.getItem(AIRLINE_KEY); } catch { return null; }
+}
 function airlineNote(leg, legs) {
-  const ch = leg.car_choices, key = airlineKey(leg);
-  let saved = null;
-  try { saved = localStorage.getItem(key); } catch { /* storage off */ }
+  const ch = leg.car_choices, key = AIRLINE_KEY;
+  const saved = savedAirline();
   let pick = ch.findIndex((c) => c.who === saved);
   if (pick < 0) pick = Math.max(0, ch.findIndex((c) => c.default));
   const tabs = ch.map((c, i) => `<button class="airline-btn" type="button" data-airline="${i}" aria-pressed="${i === pick}">${esc(c.who)}</button>`).join("");
@@ -685,6 +712,7 @@ document.addEventListener("click", (e) => {
   box.querySelectorAll("[data-airline]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   box.querySelectorAll("[data-airline-panel]").forEach((p) => { p.hidden = p.dataset.airlinePanel !== i; });
   try { localStorage.setItem(box.dataset.airlineKey, b.textContent); } catch { /* storage off */ }
+  if (state.plan && map?.getSource("trip")) drawPlan(false);     // the walk inside the airport follows it
 });
 
 // "See it in 3D" for the stations at either end of a Metro ride that have a model (station3d.js).

@@ -7,6 +7,7 @@ reaches MARC or Amtrak, and riders get no directions inside the airport.
 
 from __future__ import annotations
 
+import json
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,6 +16,9 @@ from pathlib import Path
 from transit_mcp.ingest.gtfs.clusters import haversine_m
 
 DEFAULT_FILE = Path(__file__).with_name("airports.toml")
+# The walks inside each airport, drawn with tools/airport_paths.py: GeoJSON lines from the
+# station entrance into the terminal, each tagged with its airport, exit (``who``) and label.
+PATHS_FILE = Path(__file__).with_name("airport_paths.json")
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,18 @@ class AirportLink:
     night_every_min: int | None = None
     night: tuple[int, int] | None = None   # seconds since midnight
     exits: tuple[dict, ...] = ()           # by airline: who, entrance, to_station, ...
+
+    def walk_m(self, lat: float, lon: float) -> float | None:
+        """How far it is from the station to (lat, lon) along the default airline's drawn
+        walk (the one ending nearest it), then straight on; None if none is drawn."""
+        ex = next((e for e in self.exits if e.get("default")), None)
+        best = None
+        for p in (ex or {}).get("drawn", []):
+            c = p["coords"]
+            m = sum(haversine_m(a[1], a[0], b[1], b[0]) for a, b in zip(c, c[1:]))
+            m += haversine_m(c[-1][1], c[-1][0], lat, lon)
+            best = m if best is None else min(best, m)
+        return best
 
     def at_airport(self, lat: float, lon: float) -> bool:
         return haversine_m(lat, lon, *self.terminal) <= self.area_m
@@ -57,7 +73,11 @@ class AirportLink:
                 "source": self.source,
                 **({"exits": [{"who": e["who"], "entrance": e["entrance"],
                                "default": bool(e.get("default")),
-                               "text": e["to_station" if end == "origin" else "from_station"]}
+                               "text": e["to_station" if end == "origin" else "from_station"],
+                               # drawn station -> terminal; the other way, reversed
+                               "paths": [{"label": p["label"],
+                                          "coords": p["coords"][::-1] if end == "origin"
+                                          else p["coords"]} for p in e.get("drawn", [])]}
                               for e in self.exits]} if self.exits else {})}
 
 
@@ -66,7 +86,19 @@ def _clock(text: str) -> int:
     return int(h) * 3600 + int(m) * 60
 
 
-def _exits(path: Path, a: dict) -> list[dict]:
+def _drawn(path: Path) -> dict[str, dict[tuple[str, str], list]]:
+    """The drawn walks, by airport and (exit, label)."""
+    if not path.is_file():
+        return {}
+    out: dict[str, dict[tuple[str, str], list]] = {}
+    for f in json.loads(path.read_text("utf-8")).get("features", []):
+        pr, coords = f.get("properties", {}), f.get("geometry", {}).get("coordinates", [])
+        if len(coords) > 1:
+            out.setdefault(pr.get("airport"), {})[(pr.get("exit"), pr.get("label"))] = coords
+    return out
+
+
+def _exits(path: Path, a: dict, drawn: dict | None = None) -> list[dict]:
     exits = a.get("exits", [])
     for e in exits:
         missing = {"who", "entrance", "to_station", "from_station"} - set(e)
@@ -74,13 +106,25 @@ def _exits(path: Path, a: dict) -> list[dict]:
             raise ValueError(f"{path}: {a['code']}: an exit lacks {', '.join(sorted(missing))}")
     if exits and sum(bool(e.get("default")) for e in exits) != 1:
         raise ValueError(f"{path}: {a['code']}: exactly one exit must be the default")
+    drawn = drawn or {}
     return [{**e, "to_station": " ".join(e["to_station"].split()),
-             "from_station": " ".join(e["from_station"].split())} for e in exits]
+             "from_station": " ".join(e["from_station"].split()),
+             "drawn": [{"label": lab, "coords": drawn[(e["who"], lab)]}
+                       for lab in e.get("paths", []) if (e["who"], lab) in drawn]}
+            for e in exits]
+
+
+def load_links(path: Path = DEFAULT_FILE, paths_file: Path = PATHS_FILE) -> tuple[AirportLink, ...]:
+    """The airports, read again whenever either file changes (the walks editor saves while
+    the site runs)."""
+    stamp = lambda f: f.stat().st_mtime_ns if f.is_file() else 0  # noqa: E731
+    return _load_links(path, paths_file, stamp(path), stamp(paths_file))
 
 
 @lru_cache(maxsize=4)
-def load_links(path: Path = DEFAULT_FILE) -> tuple[AirportLink, ...]:
+def _load_links(path: Path, paths_file: Path, _m1: int, _m2: int) -> tuple[AirportLink, ...]:
     data = tomllib.loads(path.read_text("utf-8"))
+    drawn = _drawn(paths_file)
     out = []
     for a in data.get("airport", []):
         if a["mode"] not in ("shuttle", "walkway"):
@@ -95,5 +139,5 @@ def load_links(path: Path = DEFAULT_FILE) -> tuple[AirportLink, ...]:
             minutes=a.get("minutes"), every_min=a.get("every_min"),
             night_every_min=a.get("night_every_min"),
             night=(_clock(night[0]), _clock(night[1])) if night else None,
-            exits=tuple(_exits(path, a))))
+            exits=tuple(_exits(path, a, drawn.get(a["code"], {})))))
     return tuple(out)

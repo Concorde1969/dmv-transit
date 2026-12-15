@@ -7,6 +7,8 @@ test_live_planner.py (Monday 2026-10-26, 08:00 Eastern).
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.test_live_planner import NOW, START, _trip
@@ -162,3 +164,26 @@ def test_one_train_listed_by_two_feeds_is_shown_once(net):  # noqa: F811
     p = LivePlanner(net, cfg=LiveSettings(), now=NOW, airports=(), agencies=agencies)
     (opt,) = p.plan(START, Point(38.9600, -77.0000))["options"]
     assert [leg["agency"] for leg in opt["legs"] if leg["mode"] == "ride"] == ["bus", "rail"]
+
+
+def test_drawn_airport_walks(tmp_path):
+    from transit_mcp.planning.airports import DEFAULT_FILE
+    walk = [[-77.04357, 38.85233], [-77.04236, 38.85238], [-77.04139, 38.85216]]
+    paths = tmp_path / "paths.json"
+    paths.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"airport": "DCA", "exit": "Any other airline",
+                                           "label": "To Terminal 2"},
+         "geometry": {"type": "LineString", "coordinates": walk}},
+        {"type": "Feature", "properties": {"airport": "DCA", "exit": "Nobody", "label": "x"},
+         "geometry": {"type": "LineString", "coordinates": walk}}]}))
+    dca = {a.code: a for a in load_links(DEFAULT_FILE, paths)}["DCA"]
+    there = {e["who"]: e["paths"] for e in dca.info("destination")["exits"]}
+    assert there["American Airlines"] == []
+    assert there["Any other airline"] == [{"label": "To Terminal 2", "coords": walk}]
+    back = {e["who"]: e["paths"] for e in dca.info("origin")["exits"]}
+    assert back["Any other airline"][0]["coords"] == walk[::-1]
+    # Walk time follows the drawn walk, then straight on to the rider's point.
+    m = dca.walk_m(38.85216, -77.04139)
+    assert 190 < m < 200
+    assert {a.code: a for a in load_links(DEFAULT_FILE, tmp_path / "none.json")}["DCA"].walk_m(
+        38.85216, -77.04139) is None

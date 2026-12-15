@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Airport walks editor</title>
+<link rel="stylesheet" href="/static/map/vendor/maplibre-gl.css" />
+<style>
+  :root { --ink: #1B2621; --ink-2: #4A5A52; --line: #D5DED8; --action: #0F7368; --bg: #F6F8F5; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+  body { display: grid; grid-template-columns: 340px 1fr; }
+  aside > * { flex-shrink: 0; }
+  aside { background: var(--bg); border-right: 1px solid var(--line); padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 17px; margin: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 6px; }
+  p { margin: 0; color: var(--ink-2); }
+  select, button { font: inherit; }
+  select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  #map { height: 100%; }
+  .walk { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; margin-bottom: 8px; }
+  .walk[aria-pressed="true"] { border-color: var(--action); box-shadow: 0 0 0 2px rgba(15,115,104,.18); }
+  .sw { width: 14px; height: 14px; border-radius: 4px; }
+  .walk b { font-weight: 650; }
+  .walk small { grid-column: 2 / 4; color: var(--ink-2); }
+  .btn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--action); border-color: var(--action); color: #fff; font-weight: 600; }
+  .btn.link { border: 0; background: none; color: #B3261E; padding: 2px 4px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: #fff; padding: 6px 12px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--action); color: #fff; }
+  ul.help { margin: 0; padding-left: 18px; color: var(--ink-2); }
+  ul.help li { margin: 2px 0; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
+  #status { min-height: 1.4em; font-weight: 600; }
+  #status.err { color: #B3261E; }
+  #status.ok { color: var(--action); }
+  .credit { font-size: 12px; }
+</style>
+</head>
+<body>
+<aside>
+  <div>
+    <h1>Airport walks</h1>
+    <p>Draw each walk from the station entrance into the terminal. Trips show the walk for the rider's airline in place of a straight line.</p>
+  </div>
+  <div id="airport-box"><h2>Airport</h2><select id="airport"></select></div>
+  <div><h2>Walks</h2><div id="walks"></div></div>
+  <div>
+    <h2>How to draw</h2>
+    <ul class="help">
+      <li>Pick a walk. An empty one starts at its station entrance.</li>
+      <li>Click the map to add the next point.</li>
+      <li>Drag a point to move it. Drag a small dot between two points to add a bend.</li>
+      <li>Click a point, then press <kbd>Delete</kbd> to remove it.</li>
+      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes; <kbd>Esc</kbd> stops editing.</li>
+    </ul>
+  </div>
+  <div class="row">
+    <span class="seg" role="group" aria-label="Background">
+      <button type="button" data-bg="map" aria-pressed="true">Map</button>
+      <button type="button" data-bg="aerial" aria-pressed="false">Aerial photo</button>
+    </span>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="save" type="button" disabled>Save</button>
+    <button class="btn" id="undo" type="button" disabled>Undo</button>
+  </div>
+  <div id="status" role="status"></div>
+  <p class="credit">Aerial photo: USGS National Map (public domain). Station entrances and walkway points: WMATA GTFS.</p>
+</aside>
+<div id="map"></div>
+<script src="/static/map/vendor/pmtiles.js"></script>
+<script src="/static/map/vendor/basemaps.js"></script>
+<script type="module">
+import * as ML from "/static/map/vendor/maplibre-gl.mjs";
+const maplibregl = ML.default || ML;
+const $ = (id) => document.getElementById(id);
+const COLORS = ["#C8102E", "#0F7368", "#5B3FA8", "#D97706", "#1D4ED8"];
+const WALK_M_PER_S = 1.3;
+
+let ctx, airport, walks = [], sel = -1, vsel = -1, undo = [], dirty = false;
+
+const dist = (a, b) => {
+  const kx = 111320 * Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
+  return Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 111320);
+};
+const length = (c) => c.reduce((s, p, i) => (i ? s + dist(c[i - 1], p) : 0), 0);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function status(text, cls = "") { $("status").textContent = text; $("status").className = cls; }
+function setDirty(v) { dirty = v; $("save").disabled = !v; $("undo").disabled = !undo.length; }
+function snapshot() { undo.push(JSON.stringify(walks.map((w) => w.coords))); if (undo.length > 200) undo.shift(); }
+function changed() { setDirty(true); render(); }
+
+// ---- the map -------------------------------------------------------------------------
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+const flavor = { ...basemaps.namedFlavor("light"), background: "#E7EEE6", earth: "#EEF2EB", water: "#B4D9D3", buildings: "#D3DBD0" };
+const ORIGIN = location.origin;
+const map = new maplibregl.Map({
+  container: "map", center: [-77.0425, 38.852], zoom: 16.5, maxZoom: 20, doubleClickZoom: false,
+  style: {
+    version: 8, glyphs: `${ORIGIN}/static/map/fonts/{fontstack}/{range}.pbf`, sprite: `${ORIGIN}/static/map/sprites/light`,
+    sources: {
+      protomaps: { type: "vector", url: `pmtiles://${ORIGIN}/tiles/dmv.pmtiles`,
+        attribution: '<a href="https://protomaps.com">Protomaps</a> &copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>' },
+      aerial: { type: "raster", tileSize: 256, maxzoom: 16,
+        tiles: ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"],
+        attribution: "USGS The National Map" },
+    },
+    layers: [...basemaps.layers("protomaps", flavor, { lang: "en" }),
+      { id: "aerial", type: "raster", source: "aerial", layout: { visibility: "none" } }],
+  },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-left");
+
+const fc = (features) => ({ type: "FeatureCollection", features });
+function addLayers() {
+  for (const id of ["walks", "verts", "mids", "points"]) map.addSource(id, { type: "geojson", data: fc([]) });
+  map.addLayer({ id: "points", type: "circle", source: "points",
+    paint: { "circle-radius": ["case", ["get", "entrance"], 7, 3.5], "circle-color": ["case", ["get", "entrance"], "#1B2621", "#7C8A83"],
+             "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
+  map.addLayer({ id: "points-label", type: "symbol", source: "points", filter: ["!=", ["get", "label"], ""],
+    layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Medium"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-max-width": 14 },
+    paint: { "text-color": "#1B2621", "text-halo-color": "#fff", "text-halo-width": 2 } });
+  map.addLayer({ id: "walks-casing", type: "line", source: "walks", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": ["case", ["get", "sel"], 9, 6] } });
+  map.addLayer({ id: "walks", type: "line", source: "walks", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "color"], "line-width": ["case", ["get", "sel"], 5, 3], "line-opacity": ["case", ["get", "sel"], 1, 0.55] } });
+  map.addLayer({ id: "walks-arrows", type: "symbol", source: "walks",
+    layout: { "symbol-placement": "line", "symbol-spacing": 70, "text-field": "▶", "text-size": 11, "text-keep-upright": false, "text-font": ["Noto Sans Medium"], "text-allow-overlap": true },
+    paint: { "text-color": ["get", "color"], "text-halo-color": "#fff", "text-halo-width": 1.5 } });
+  map.addLayer({ id: "walks-label", type: "symbol", source: "walks",
+    layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": ["Noto Sans Medium"], "text-size": 12, "text-offset": [0, -1] },
+    paint: { "text-color": ["get", "color"], "text-halo-color": "#fff", "text-halo-width": 2 } });
+  map.addLayer({ id: "mids", type: "circle", source: "mids",
+    paint: { "circle-radius": 4, "circle-color": "#fff", "circle-stroke-width": 1.5, "circle-stroke-color": ["get", "color"], "circle-opacity": 0.9 } });
+  map.addLayer({ id: "verts", type: "circle", source: "verts",
+    paint: { "circle-radius": ["case", ["get", "sel"], 8, 6], "circle-color": ["case", ["get", "sel"], "#FDE047", "#fff"],
+             "circle-stroke-width": 2.5, "circle-stroke-color": ["get", "color"] } });
+}
+
+function render() {
+  if (!map.getSource("walks")) return;
+  map.getSource("walks").setData(fc(walks.filter((w) => w.coords.length > 1).map((w) => ({
+    type: "Feature", properties: { color: w.color, label: w.label, sel: walks.indexOf(w) === sel },
+    geometry: { type: "LineString", coordinates: w.coords } }))));
+  const w = walks[sel];
+  map.getSource("verts").setData(fc(w ? w.coords.map((c, i) => ({ type: "Feature", properties: { i, color: w.color, sel: i === vsel }, geometry: { type: "Point", coordinates: c } })) : []));
+  map.getSource("mids").setData(fc(w ? w.coords.slice(1).map((c, i) => ({ type: "Feature", properties: { i, color: w.color },
+    geometry: { type: "Point", coordinates: [(c[0] + w.coords[i][0]) / 2, (c[1] + w.coords[i][1]) / 2] } })) : []));
+  list();
+}
+
+function list() {
+  $("walks").innerHTML = walks.map((w, i) => {
+    const m = length(w.coords);
+    const info = w.coords.length < 2 ? "Not drawn yet" : `${w.coords.length} points · ${Math.round(m)} m (${Math.round(m * 3.281)} ft) · about ${Math.max(1, Math.round(m / WALK_M_PER_S / 60))} min`;
+    return `<div class="walk" role="button" tabindex="0" data-i="${i}" aria-pressed="${i === sel}">
+      <span class="sw" style="background:${w.color}"></span><b>${esc(w.label)}</b>
+      ${w.coords.length ? `<button class="btn link" type="button" data-clear="${i}">Clear</button>` : "<span></span>"}
+      <small>${esc(w.who)} · from ${esc(w.entranceName)}<br>${info}</small></div>`;
+  }).join("");
+}
+
+function select(i) {
+  sel = i; vsel = -1;
+  const w = walks[i];
+  if (w && !w.coords.length && w.start) { snapshot(); w.coords.push(w.start.slice()); setDirty(true); }
+  render();
+  if (w) status(`Editing "${w.label}": click the map to add points.`);
+}
+
+// ---- data ----------------------------------------------------------------------------
+function loadAirport(code) {
+  airport = ctx.airports.find((a) => a.code === code);
+  const saved = ctx.paths.features.filter((f) => f.properties.airport === code);
+  const ents = Object.fromEntries(airport.points.filter((p) => p.entrance).map((p) => [p.id, p]));
+  walks = [];
+  for (const e of airport.exits) for (const label of e.paths) {
+    const f = saved.find((x) => x.properties.exit === e.who && x.properties.label === label);
+    const ent = ents[e.entrance];
+    walks.push({ who: e.who, label, color: COLORS[walks.length % COLORS.length],
+      coords: f ? f.geometry.coordinates.map((c) => c.slice()) : [],
+      start: ent ? [ent.lon, ent.lat] : null,
+      entranceName: ent ? ent.name.replace(/^.* - /, "") + " entrance" : e.entrance });
+  }
+  undo = []; sel = -1; setDirty(false);
+  map.getSource("points").setData(fc(airport.points.map((p) => ({ type: "Feature",
+    properties: { entrance: p.entrance, label: p.entrance ? p.name.replace(/^.* - /, "") + " entrance" : "" },
+    geometry: { type: "Point", coordinates: [p.lon, p.lat] } })).concat([
+    { type: "Feature", properties: { entrance: true, label: `${airport.name}: the planner's terminal point` }, geometry: { type: "Point", coordinates: [airport.terminal[1], airport.terminal[0]] } }])));
+  const all = airport.points.map((p) => [p.lon, p.lat]).concat([[airport.terminal[1], airport.terminal[0]]], walks.flatMap((w) => w.coords));
+  const lo = all.reduce((m, p) => [Math.min(m[0], p[0]), Math.min(m[1], p[1])], [180, 90]);
+  const hi = all.reduce((m, p) => [Math.max(m[0], p[0]), Math.max(m[1], p[1])], [-180, -90]);
+  map.fitBounds([lo, hi], { padding: 60, duration: 0, maxZoom: 18 });
+  render();
+  status(saved.length ? `Loaded ${saved.length} saved walk${saved.length > 1 ? "s" : ""}.` : "No walks saved yet. Pick one to start.");
+}
+
+async function save() {
+  status("Saving…");
+  try {
+    const r = await fetch("/api/paths", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ airport: airport.code, paths: walks.filter((w) => w.coords.length > 1).map((w) => ({ exit: w.who, label: w.label, coordinates: w.coords })) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    ctx.paths.features = ctx.paths.features.filter((f) => f.properties.airport !== airport.code).concat(
+      walks.filter((w) => w.coords.length > 1).map((w) => ({ type: "Feature", properties: { airport: airport.code, exit: w.who, label: w.label }, geometry: { type: "LineString", coordinates: w.coords } })));
+    setDirty(false);
+    const short = walks.filter((w) => w.coords.length === 1).length;
+    status(`Saved ${j.saved} walk${j.saved === 1 ? "" : "s"} to ${j.file}.${short ? " Walks with a single point aren't saved." : ""}`, "ok");
+  } catch (e) { status(`Not saved: ${e.message}`, "err"); }
+}
+
+// ---- editing -------------------------------------------------------------------------
+let drag = null;
+function startDrag(i) {
+  drag = { i, moved: false };
+  map.getCanvas().style.cursor = "grabbing";
+  map.dragPan.disable();
+}
+map.on("mousedown", "verts", (e) => {
+  if (e.originalEvent.button !== 0) return;
+  e.preventDefault();
+  snapshot();
+  vsel = e.features[0].properties.i;
+  startDrag(vsel);
+  render();
+});
+map.on("mousedown", "mids", (e) => {
+  if (e.originalEvent.button !== 0) return;
+  e.preventDefault();
+  snapshot();
+  const i = e.features[0].properties.i + 1;
+  walks[sel].coords.splice(i, 0, [e.lngLat.lng, e.lngLat.lat]);
+  vsel = i;
+  startDrag(i);
+  changed();
+});
+map.on("mousemove", (e) => {
+  if (!drag) return;
+  drag.moved = true;
+  walks[sel].coords[drag.i] = [e.lngLat.lng, e.lngLat.lat];
+  render();
+});
+map.on("mouseup", () => {
+  if (!drag) return;
+  map.dragPan.enable();
+  map.getCanvas().style.cursor = "";
+  if (drag.moved) setDirty(true); else undo.pop();
+  drag = { done: true };
+  setTimeout(() => { drag = null; }, 0);       // the click that ends a drag adds no point
+});
+for (const l of ["verts", "mids"]) {
+  map.on("mouseenter", l, () => { if (!drag) map.getCanvas().style.cursor = "grab"; });
+  map.on("mouseleave", l, () => { if (!drag) map.getCanvas().style.cursor = ""; });
+}
+map.on("click", (e) => {
+  if (drag || sel < 0) return;
+  if (map.queryRenderedFeatures(e.point, { layers: ["verts", "mids"] }).length) return;
+  snapshot();
+  walks[sel].coords.push([e.lngLat.lng, e.lngLat.lat]);
+  vsel = walks[sel].coords.length - 1;
+  changed();
+});
+
+function doUndo() {
+  if (!undo.length) return;
+  JSON.parse(undo.pop()).forEach((c, i) => { walks[i].coords = c; });
+  vsel = -1;
+  changed();
+  $("undo").disabled = !undo.length;
+}
+addEventListener("keydown", (e) => {
+  if (e.target.closest("select")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && sel >= 0 && vsel >= 0) {
+    e.preventDefault(); snapshot(); walks[sel].coords.splice(vsel, 1); vsel = -1; changed();
+  } else if (e.key === "Escape") { sel = -1; vsel = -1; render(); status(""); }
+});
+$("walks").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-clear]");
+  if (c) {
+    const w = walks[+c.dataset.clear];
+    if (!confirm(`Clear "${w.label}"? (Undo brings it back.)`)) return;
+    snapshot(); w.coords = []; vsel = -1; changed(); return;
+  }
+  const row = e.target.closest("[data-i]");
+  if (row) select(+row.dataset.i);
+});
+$("walks").addEventListener("keydown", (e) => {
+  const row = e.target.closest("[data-i]");
+  if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(+row.dataset.i); }
+});
+$("save").addEventListener("click", save);
+$("undo").addEventListener("click", doUndo);
+$("airport").addEventListener("change", (e) => {
+  if (dirty && !confirm("Discard the unsaved changes?")) { e.target.value = airport.code; return; }
+  loadAirport(e.target.value);
+});
+document.querySelectorAll("[data-bg]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  map.setLayoutProperty("aerial", "visibility", b.dataset.bg === "aerial" ? "visible" : "none");
+}));
+addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+map.on("load", async () => {
+  addLayers();
+  ctx = await (await fetch("/api/context")).json();
+  if (!ctx.airports.length) { status("No airport in airports.toml has walks to draw.", "err"); return; }
+  $("airport").innerHTML = ctx.airports.map((a) => `<option value="${a.code}">${esc(a.name)}</option>`).join("");
+  $("airport-box").hidden = ctx.airports.length < 2;
+  loadAirport(ctx.airports[0].code);
+});
+</script>
+</body>
+</html>
