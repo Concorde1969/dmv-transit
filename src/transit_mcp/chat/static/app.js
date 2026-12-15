@@ -1256,8 +1256,10 @@ function countdown(opt) {
 // own leave time (the walk to the first stop is re-timed along streets here).
 function laterNote(plan, opt) {
   const day = dayWord(opt.leave_at), at = `at ${clock(opt.leave_at)}`;
-  const sooner = plan.next_trip.none_sooner ? `No trips in the next ${span(plan.window_min)}. ` : "";
-  return `${sooner}The next trip leaves ${day === "today" ? at : `${day} ${at}`}.`;
+  const when = day === "today" ? at : `${day} ${at}`, nt = plan.next_trip;
+  if (nt.less_waiting && !nt.none_sooner) return `Leaving sooner means a long wait along the way. This trip leaves ${when}.`;
+  const sooner = nt.none_sooner ? `No trips in the next ${span(plan.window_min)}. ` : "";
+  return `${sooner}The next trip leaves ${when}.`;
 }
 
 // "today", "tomorrow" or the weekday of a time.

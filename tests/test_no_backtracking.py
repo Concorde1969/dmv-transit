@@ -78,6 +78,18 @@ def test_how_far_a_trip_doubles_back(line):
     assert p._backtrack_m(direct) == 0
 
 
+
+def test_a_short_way_back_on_a_long_trip_does_not_count(line):
+    # S to E and back is about 3.5 km: doubling back on a trip across town...
+    p, _ = _plan(line)
+    (c,) = p._one_transfer(p.ends["origin"], p.ends["destination"])
+    assert p._backtrack_m(c) > 3300
+    # ...but under a fifth of the way on a trip of 20 km or more (riding back to the
+    # station nearest home, say), so it doesn't count there.
+    p._destination = Point(38.9000, -77.2800, "About 22 km west")
+    c.backtrack_m = None
+    assert p._backtrack_m(c) == 0
+
 def test_onward_in_the_same_direction_does_not_count(line):
     line.conn.execute("INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon) VALUES "
                       "('metro', 'F', 'Station F', 38.9000, -76.9500)")
@@ -170,3 +182,42 @@ def test_a_dropped_option_s_later_trains_do_not_hide_the_one_kept(line):
     p = LivePlanner(line, cfg=LiveSettings(), now=NOW, airports=())
     res = p.plan(START, Point(38.9000, -76.9505, "Z"), next_trip=False)
     assert [o["id"] for o in res["options"]] == ["metro:m1|bus:q1"]
+
+
+# -- Leave later for the same bus, rather than wait long or walk to a far station ------
+
+def _west_bus(line, far_station: bool):
+    """A bus from V (by W) at 09:30 west to Zw. Trains from S (by the start) to W every
+    5 minutes from 08:05 (the search sees the next few) and at 09:18; with
+    ``far_station``, a train from M (a 21-minute walk) at 09:16."""
+    line.conn.executemany("INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon) "
+                          "VALUES (?, ?, ?, ?, ?)",
+                          [("bus", "Zw", "Stop Zw", 38.9000, -77.1000),
+                           ("metro", "M", "Station M", 38.9002, -77.0440)])
+    line.conn.executemany("INSERT INTO gtfs_routes (feed_id, route_id, short_name, "
+                          "route_type) VALUES ('metro', ?, ?, 1)",
+                          [("OR", "Orange"), ("GR", "Green")])
+    for i, dep in enumerate(("08:05", "08:10", "08:15", "08:20", "09:18")):
+        h, m = map(int, dep.split(":"))
+        _trip(line, "metro", f"g{i}", "GR", "WK",
+              [("S", f"{dep}:00"), ("W", f"{h:02d}:{m + 6:02d}:00")])
+    if far_station:
+        _trip(line, "metro", "m1", "OR", "WK", [("M", "09:16:00"), ("W", "09:22:00")])
+    _trip(line, "bus", "qw", "R1", "WK", [("V", "09:30:00"), ("Zw", "09:45:00")])
+    line.commit()
+    p = LivePlanner(line, cfg=LiveSettings(), now=NOW, airports=())
+    return p.plan(START, Point(38.9000, -77.0995, "Zw"))
+
+
+def test_a_long_wait_becomes_leaving_later(line):
+    res = _west_bus(line, far_station=False)
+    assert res["options"][0]["id"] == "metro:g4|bus:qw"
+    assert res["notice"].startswith("Leaving sooner means a long wait along the way. "
+                                    "This trip leaves at 9:1")
+
+
+def test_the_near_station_s_later_train_beats_a_walk_to_a_far_one(line):
+    # Only the train from M (a long walk) makes the bus with a short wait among the
+    # departures first searched; the later train from S, by the start, makes it too.
+    res = _west_bus(line, far_station=True)
+    assert res["options"][0]["id"] == "metro:g4|bus:qw"

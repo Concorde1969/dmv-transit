@@ -44,10 +44,12 @@ from transit_mcp.planning.airports import AirportLink, load_links
 from transit_mcp.planning.rail_fares import leg_fare
 
 DAY = 86_400
-# Doubling back on a bus, train, bike or car: less than this (around a block) is
-# ignored; more counts this much against a trip, and such a trip is offered only when
-# every other one doubles back too.
+# Doubling back on a bus, train, bike or car: less than this (around a block), or than
+# this share of the straight line from start to end (riding back to the station nearest
+# home on a long trip), is ignored; more counts this much against a trip, and such a trip
+# is offered only when every other one doubles back too.
 BACKTRACK_FREE_M = 500
+BACKTRACK_FREE_SHARE = 0.2
 BACKTRACK_S_PER_KM = 600
 # A service day's trips run until about this long after its midnight; the search for a
 # later trip goes through the end of the next service day.
@@ -56,6 +58,11 @@ SERVICE_DAY_END_S = 3 * 3600
 # instead of a sooner one only if it gets there sooner counting each km of doubling
 # back as this much time.
 UNAVOIDABLE_BACKTRACK_S_PER_KM = 3600
+# A trip with a change that leaves more than this after now (or waits long at a change)
+# is searched again from later, to make its last vehicle with this much to spare.
+LEAVE_LATER_LEAD_S = 15 * 60
+LEAVE_LATER_MARGINS_S = (300, 900, 1800)
+LEAVE_LATER_ROUNDS = 3
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ROUTE_MODES = {0: "tram", 1: "subway", 2: "rail", 3: "bus", 4: "ferry", 5: "cable_tram",
                6: "aerial", 7: "funicular", 11: "trolleybus", 12: "monorail"}
@@ -499,17 +506,31 @@ class LivePlanner:
                     "notice": "Your destination is a short walk away."}
 
         good = self._search(o_stops, d_stops)
-        options, notice, later_trip = [self._describe(c) for c in good], None, None
+        src, cands, notice, later_trip = self, good, None, None
         # Nothing in the window goes straight there (an infrequent bus, say): the next
         # trip that does, later today or on the next service day.
         if next_trip and (not good or all(self._backtrack_m(c) for c in good)):
-            later, cands = self._next_trip(origin, destination, good)
+            later, found = self._next_trip(origin, destination, good)
             if later is not self:
-                options = [later._describe(c) for c in cands]
-                later_trip = {"none_sooner": not good}
+                src, cands, later_trip = later, found, {"none_sooner": not good}
             elif not good:
                 last_day = self._search_until() - timedelta(days=1)
                 notice = f"No trips from stops near you through {last_day:%A}."
+        # A trip that waits long along the way, or leaves well after now: leave later for
+        # the same arrival (each line is searched only for its next few departures from
+        # each stop, so a far stop's later trains may have stood in for the near one's).
+        # Again from the trip found, while it still leaves well after the search start
+        # (the first one may have come from a slower way to the same vehicle).
+        waited = False
+        for _ in range(LEAVE_LATER_ROUNDS if next_trip and cands else 0):
+            later = src._leave_later(origin, destination, cands)
+            if not later:
+                break
+            src, cands, long_wait = later
+            waited = waited or long_wait
+        if waited:
+            later_trip = {**(later_trip or {"none_sooner": False}), "less_waiting": True}
+        options = [src._describe(c) for c in cands]
         if not options and notice is None:
             notice = f"No trips in the next {_span(self.cfg.window_s)} from stops near you."
         result = {**base, "options": options,
@@ -596,6 +617,45 @@ class LivePlanner:
                     best, best_cost = (p, found), c
             start += timedelta(seconds=self.cfg.window_s)
         return best
+
+    def _leave_later(self, origin: Point, destination: Point, cands: list[Candidate]
+                     ) -> tuple[LivePlanner, list[Candidate], bool] | None:
+        """When the best option (with a change) waits long at a transfer or leaves more
+        than LEAVE_LATER_LEAD_S from now: the search again from just early enough to make
+        its last vehicle, with LEAVE_LATER_MARGINS_S to spare, and that search's options
+        if they all have short waits, get there as soon and double back no more. Also
+        says whether every option it replaces had a long wait."""
+        best = min(cands, key=self._score)
+        if len(best.rides) < 2:
+            return None
+        waits = [nxt.dep_eff - (prev.arr_eff + walk) for prev, nxt, walk
+                 in zip(best.rides, best.rides[1:], best.transfer_walk_s)]
+        leave = self._leave(best)
+        if max(waits) <= self.cfg.short_transfer_s and leave - self.now_s <= LEAVE_LATER_LEAD_S:
+            return None
+        last = best.rides[-1].dep_eff
+        travel = last - leave - sum(waits)       # walking and riding to the last vehicle
+        # By the timetable on both sides: the search from later has no live times.
+        def timetable_arrive(p: LivePlanner, c: Candidate) -> int:
+            return p._epoch(c.rides[-1].arr + c.walk_end_s)
+
+        arrive = min(timetable_arrive(self, c) for c in cands)
+        bt = min(map(self._backtrack_m, cands))
+        for margin in LEAVE_LATER_MARGINS_S:
+            start = last - travel - margin
+            if start <= self.now_s + 60:
+                break
+            p = self._later(self.now + timedelta(seconds=start - self.now_s))
+            o_stops = p.stops_near(origin, "origin")
+            d_stops = p.stops_near(destination, "destination")
+            p._origin, p._destination = origin, destination
+            p._start_run(o_stops, d_stops)
+            found = p._search(o_stops, d_stops)
+            if (found and all(p._feasible(c) == "ok" for c in found)
+                    and min(timetable_arrive(p, c) for c in found) <= arrive
+                    and min(map(p._backtrack_m, found)) <= bt):
+                return p, found, all(self._feasible(c) != "ok" for c in cands)
+        return None
 
     def _arrivals_ahead(self, d_stops: list[NearStop]) -> bool:
         """Whether any vehicle calls at a stop near the destination in this window or
@@ -1032,7 +1092,7 @@ class LivePlanner:
         The larger of: how far a leg goes back the way an earlier leg came (the part
         of it heading opposite, up to that earlier leg's length), and how far a ride
         goes out before coming back within a transfer walk of where an earlier leg
-        (or itself) started (a bus around a loop). Under BACKTRACK_FREE_M is 0."""
+        (or itself) started (a bus around a loop). Under :meth:`_free_m` is 0."""
         if c.backtrack_m is not None:
             return c.backtrack_m
         # Each leg's points, in order: bike or car to the first stop, the rides, bike
@@ -1077,8 +1137,15 @@ class LivePlanner:
                 if d <= self.cfg.transfer_m:
                     loop = max(loop, out)
         worst = max(retrace, loop)
-        c.backtrack_m = int(worst) if worst >= BACKTRACK_FREE_M else 0
+        c.backtrack_m = int(worst) if worst >= self._free_m() else 0
         return c.backtrack_m
+
+    def _free_m(self) -> float:
+        """Doubling back this short isn't counted: BACKTRACK_FREE_M, or on a long trip
+        BACKTRACK_FREE_SHARE of the straight line from start to end."""
+        o, d = getattr(self, "_origin", None), getattr(self, "_destination", None)
+        span = haversine_m(o.lat, o.lon, d.lat, d.lon) if o and d else 0.0
+        return max(BACKTRACK_FREE_M, BACKTRACK_FREE_SHARE * span)
 
     def _access_points(self, c: Candidate, end: str) -> list[list[tuple[float, float]]]:
         """The bike, bikeshare or car legs between the rider's start (or end) and the
@@ -1489,8 +1556,11 @@ def next_trip_notice(result: dict, tz: ZoneInfo) -> str:
     at = "at " + t.strftime("%I:%M %p").lstrip("0")
     days = (t.date() - datetime.fromtimestamp(result["now"], tz).date()).days
     when = at if days == 0 else f"tomorrow {at}" if days == 1 else f"{t:%A} {at}"
+    nt = result["next_trip"]
+    if nt.get("less_waiting") and not nt["none_sooner"]:
+        return f"Leaving sooner means a long wait along the way. This trip leaves {when}."
     sooner = (f"No trips in the next {_span(result['window_min'] * 60)}. "
-              if result["next_trip"]["none_sooner"] else "")
+              if nt["none_sooner"] else "")
     return f"{sooner}The next trip leaves {when}."
 
 
