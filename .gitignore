@@ -37,6 +37,8 @@ venv/
 
 # Chat-log downloads (deploy/lightsail/download-chats.ps1) contain visitors' questions
 chat-exports/
+# Service-log downloads (deploy/lightsail/download-logs.ps1) record visitor activity
+server-logs/
 
 # Machine-local Claude Code settings
 .claude/settings.local.json
