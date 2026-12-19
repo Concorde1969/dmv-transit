@@ -354,6 +354,7 @@ async function open({ end, at, car, carText, next }) {
   map.getContainer().appendChild(box);
   const c = card(S, end, focus, carText, routes);
   map.getContainer().appendChild(c);
+  dispatchEvent(new CustomEvent("dmvstation3d", { detail: { open: true } }));   // Explore folds out of its way
   guide = { card: c, labels: box, buildings: null, maxZoom: map.getMaxZoom(), inside: null };
   // Close enough to see the way through: past the basemap's usual limit while a guide is open.
   map.setMaxZoom(Math.max(guide.maxZoom, 20.5));

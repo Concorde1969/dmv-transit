@@ -1010,3 +1010,6 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   padding: 6px 12px; font: 600 14px var(--font); cursor: pointer; min-height: 36px; }
 .st3d-views button:hover { background: var(--panel-2); }
 .xp-popup .xp-3d { margin-top: 8px; display: block; }
+/* With Explore on, the 3D station card sits below Explore's folded bar. */
+body.exploring .st3d-card { top: 140px; }
+@media (max-width: 720px) { body.exploring .st3d-card { top: calc(124px + env(safe-area-inset-top, 0px)); } }

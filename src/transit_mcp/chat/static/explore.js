@@ -433,6 +433,8 @@ function setLayers(open) {
                  : "Show the layers and agencies";
 }
 $("exploreLayers").addEventListener("click", () => setLayers(!card.classList.contains("open")));
+// A 3D station opened (station3d.js): fold to the bar, so its card shows beneath it.
+addEventListener("dmvstation3d", (e) => { if (e.detail?.open && state.on) setLayers(false); });
 
 btn.addEventListener("click", () => (state.on ? setOn(false) : open()));
 $("exploreClose").addEventListener("click", () => { setOn(false); btn.focus(); });
