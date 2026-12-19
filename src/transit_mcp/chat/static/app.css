@@ -958,3 +958,55 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
   .st3d-card { padding: 10px 12px; font-size: 13px; }
   .st3d-fine { font-size: 11px; }
 }
+
+/* Inside a 3D station, full screen (station3d_inside.js) */
+.st3d-inside { margin-top: 10px; }
+.st3d-in { position: fixed; inset: 0; z-index: 1000; background: var(--ground); color: var(--ink); font-family: var(--font); }
+.st3d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+.st3d-cv:active { cursor: grabbing; }
+.st3d-cv:focus-visible { box-shadow: inset 0 0 0 3px var(--focus); }
+.st3d-in .st3d-labels { z-index: 1; }
+.st3d-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; pointer-events: none; z-index: 2; }
+.st3d-top h2 { margin: 0; font-size: 18px; background: var(--panel); padding: 8px 14px; border-radius: var(--r-control);
+  box-shadow: var(--shadow-panel); pointer-events: auto; }
+.st3d-top h2 span { font-weight: 500; color: var(--ink-2); }
+.st3d-x { pointer-events: auto; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--panel); color: var(--ink);
+  font-size: 28px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-panel); }
+.st3d-tools { position: absolute; right: 12px; top: 72px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 2; }
+.st3d-tools > button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--panel); color: var(--ink);
+  font-size: 22px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-panel); }
+.st3d-levels { background: var(--panel); border-radius: 12px; box-shadow: var(--shadow-panel); font-size: 14px; max-width: 260px; }
+.st3d-levels summary { cursor: pointer; padding: 10px 12px; font-weight: 600; min-height: 24px; }
+.st3d-levels label { display: flex; gap: 8px; align-items: center; padding: 6px 12px; cursor: pointer; }
+.st3d-levels label:last-child { padding-bottom: 10px; }
+.st3d-levels input { width: 18px; height: 18px; accent-color: var(--action); }
+.st3d-steps { position: absolute; left: 12px; bottom: 12px; width: min(420px, calc(100vw - 24px)); z-index: 2;
+  background: var(--panel); border-radius: var(--r-panel); box-shadow: var(--shadow-panel); padding: 14px 16px; }
+.st3d-count { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.st3d-text { margin: 4px 0 10px; font-size: 18px; line-height: 1.35; font-weight: 600; min-height: 2.7em; }
+.st3d-steps.explore .st3d-text { min-height: 0; }
+.st3d-steps.explore .st3d-nav { display: none; }
+.st3d-nav { display: flex; gap: 8px; }
+.st3d-nav .st3d-next { margin-left: auto; min-width: 96px; }
+.st3d-nav button:disabled { opacity: .45; cursor: default; }
+.st3d-hint { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
+.st3d-ways { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.st3d-ways button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule); background: transparent;
+  color: var(--ink); border-radius: 999px; padding: 6px 12px; font: 600 14px var(--font); cursor: pointer; }
+.st3d-ways button[aria-pressed="true"] { background: var(--panel-2); border-color: var(--action); }
+.st3d-ways i { width: 16px; height: 5px; border-radius: 3px; display: inline-block; }
+.st3d-tip { position: absolute; z-index: 3; transform: translate(-50%, calc(-100% - 12px)); background: var(--ink); color: #fff;
+  font-size: 14px; font-weight: 600; padding: 7px 11px; border-radius: 10px; max-width: 260px; pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+@media (max-width: 720px) {
+  .st3d-steps { left: 8px; right: 8px; bottom: 8px; width: auto; padding: 12px 14px; }
+  .st3d-text { font-size: 16px; }
+  .st3d-hint { display: none; }
+  .st3d-tools { top: 68px; right: 8px; }
+}
+.st3d-views { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
+.st3d-views button { border: 1px solid var(--rule); background: transparent; color: var(--ink); border-radius: 999px;
+  padding: 6px 12px; font: 600 14px var(--font); cursor: pointer; min-height: 36px; }
+.st3d-views button:hover { background: var(--panel-2); }
+.xp-popup .xp-3d { margin-top: 8px; display: block; }

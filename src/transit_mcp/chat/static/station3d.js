@@ -2,7 +2,8 @@
 // stations really are, at their real depth. Underground, the street turns see-through above
 // them and the buildings fade, so the platforms, mezzanines and escalators show beneath.
 //
-// A Metro ride in a trip offers "See ... in 3D" when one of its stations has a model. The
+// A Metro ride in a trip offers "See ... in 3D" when one of its stations has a model, and so
+// does the station's popup in Explore (end "explore": the whole station, no train). The
 // guide shows the rider's train on its track, the car the trip names in red, and the
 // escalator (or stairs, or elevator) to their exit or next train, lit up.
 //
@@ -11,6 +12,10 @@
 // place on the map (geo), each level's WMATA code, its trains and its exits, with positions
 // along the platform in the diagrams' own units, so they match the planner's advice exactly.
 // three.js is loaded only when a guide opens.
+//
+// "Walk through it" opens the same model on its own, full screen (station3d_inside.js): there
+// the rider can go in close, turn it, hide levels, tap an escalator to see where it goes, and
+// step (or play) along their way through the station.
 
 import * as ML from "/static/map/vendor/maplibre-gl.mjs";
 
@@ -19,14 +24,14 @@ const BASE = "/static/stations3d";
 // Each level's WMATA code -> the model that has it.
 const MODELS = { D03: "lenfant", F03: "lenfant", A01: "metro_center", C01: "metro_center",
   B01: "gallery_place", F01: "gallery_place", C10: "dca" };
-const KIND = { esc: "Escalator", stair: "Stairs", el: "Elevator", walk: "Walkway", exit: "Exit" };
+export const KIND = { esc: "Escalator", stair: "Stairs", el: "Elevator", walk: "Walkway", exit: "Exit" };
 const LAYER = "station-3d";
 const GROUND = 0xeef2eb;          // the basemap's land color: the see-through street
-const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 let libs = null;
-function three() {
+export function three() {
   libs ??= Promise.all([
     import("/static/vendor/three/three.module.js"),
     import("/static/vendor/three/GLTFLoader.js"),
@@ -65,7 +70,8 @@ function toLngLat(geo, x, z) {
 // ---- the layer ------------------------------------------------------------------------------
 let guide = null;                  // what's on the map now
 
-function buildScene(THREE, S, gltf, focus) {
+// inside: for the full-screen view (station3d_inside.js), which draws its own street.
+export function buildScene(THREE, S, gltf, focus, { inside = false } = {}) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xfff8ee, 0xe0b98c, 0.8));
   const key = new THREE.DirectionalLight(0xffffff, 0.55); key.position.set(-80, 160, 90); scene.add(key);
@@ -84,7 +90,7 @@ function buildScene(THREE, S, gltf, focus) {
     if (!o.isMesh) return;
     o.frustumCulled = false;
     const k = o.material.name.replace(/^mat_/, ""), u = o.userData;
-    if (k === "street") o.visible = false;                       // the map is the street
+    if (k === "street") o.visible = inside;                      // on the map, the map is the street
     else if (k === "lamp" || k === "glow") o.material = lamp;
     else if (k === "vault" || k === "roof" || k === "glass") {
       see[k] ??= Object.assign(o.material.clone(), { transparent: true, depthWrite: false,
@@ -107,14 +113,18 @@ function buildScene(THREE, S, gltf, focus) {
   scene.add(root);
 
   // The rider's train, with their car in red.
+  const train = new THREE.Group();
+  train.name = "train";
   if (focus.dir && carMesh) {
     const body = Object.assign(carMesh.material.clone(), { transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
     focus.dir.cars.forEach((c, i) => {
       const m = new THREE.Mesh(carMesh.geometry, i + 1 === focus.car ? hi : body);
       m.position.set(...c.pos); m.rotation.y = c.rotY; m.frustumCulled = false;
-      scene.add(m);
+      m.userData.car = i + 1;
+      train.add(m);
     });
   }
+  scene.add(train);
 
   // The street, see-through: a pale sheet at street level over everything underground.
   const box = new THREE.Box3().setFromObject(root);
@@ -123,8 +133,8 @@ function buildScene(THREE, S, gltf, focus) {
   veil.rotation.x = -Math.PI / 2;
   veil.position.set((box.min.x + box.max.x) / 2, 0.05, (box.min.z + box.max.z) / 2);
   veil.renderOrder = 10; veil.frustumCulled = false;
-  if (box.min.y < -3) scene.add(veil);                          // only over stations underground
-  return scene;
+  if (box.min.y < -3 && !inside) scene.add(veil);               // only over stations underground
+  return { scene, root, train };
 }
 
 function makeLayer(THREE, map, S, scene, labels) {
@@ -170,7 +180,7 @@ function makeLayer(THREE, map, S, scene, labels) {
 // station.json's paths (built in Blender on the model's own floors, escalators and fare gates):
 // plat[dir][car][egress] from a car's doors to an egress, and out[egress][target] from there to
 // a street entrance ("ent:<GTFS id>") or to a car of a train on the other level ("dir:<id>:<car>").
-const ROUTE = 0xd4122e, STEP_FREE = 0x0f8b8d;
+export const ROUTE = 0xd4122e, STEP_FREE = 0x0f8b8d;
 const span = (p) => p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1], q[2] - p[i - 1][2]) : 0), 0);
 function join(...parts) {
   const out = [];
@@ -193,7 +203,7 @@ function pickOut(outs, prefix, want) {
   return best;
 }
 // next: the next ride's { at: { code, side }, car } when the rider changes trains here.
-function routesFor(S, focus, car, next) {
+export function routesFor(S, focus, car, next) {
   const P = S.paths;
   if (!P || !focus.dir || focus.exit < 0) return {};
   let prefix, want, want2, d2 = null;
@@ -215,22 +225,23 @@ function routesFor(S, focus, car, next) {
   return { main, stepFree, d2 };
 }
 
-function routeMesh(THREE, pts, color) {
+// size: 1 on the map; smaller in the full-screen view, where the camera comes in close.
+export function routeMesh(THREE, pts, color, size = 1) {
   const g = new THREE.Group();
   const path = new THREE.CurvePath();
   for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(new THREE.Vector3(...pts[i - 1]), new THREE.Vector3(...pts[i])));
   // Drawn over everything, so the way shows through floors and walls.
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false });
   const L = path.getLength();
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(16, Math.round(L * 2)), 0.5, 8, false), mat));
-  const cone = new THREE.ConeGeometry(1.15, 2.4, 14), up = new THREE.Vector3(0, 1, 0);
-  for (let s = 6; s < L - 4; s += 12) {                // arrows the way to go
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(16, Math.round(L * 2)), 0.5 * size, 8, false), mat));
+  const cone = new THREE.ConeGeometry(1.15 * size, 2.4 * size, 14), up = new THREE.Vector3(0, 1, 0);
+  for (let s = 6 * size; s < L - 4 * size; s += 12 * size) {   // arrows the way to go
     const m = new THREE.Mesh(cone, mat);
     m.position.copy(path.getPointAt(s / L));
     m.quaternion.setFromUnitVectors(up, path.getTangentAt(s / L));
     g.add(m);
   }
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.4, 18, 12), mat);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.4 * size, 18, 12), mat);
   dot.position.set(...pts[pts.length - 1]);
   g.add(dot);
   g.traverse((o) => { o.renderOrder = 30; o.frustumCulled = false; });
@@ -239,7 +250,7 @@ function routeMesh(THREE, pts, color) {
 
 // ---- what the rider asked to see -------------------------------------------------------------
 // end: "alight" (with the trip's car advice) or "board"; at: { code, side } from leg.platforms.
-function focusFor(S, end, at, car) {
+export function focusFor(S, end, at, car) {
   const lvl = Object.keys(S.levels).find((k) => S.levels[k] === at.code);
   const dir = S.dirs.find((d) => d.lvl === lvl && d.eside === at.side) || null;
   const serves = (e) => e.lvl === lvl && (e.side === "both" || e.side === dir?.side);
@@ -282,7 +293,8 @@ function card(S, end, focus, carText, routes) {
   const el = document.createElement("section");
   el.className = "st3d-card";
   el.setAttribute("aria-label", `${S.name} in 3D`);
-  const what = end === "alight"
+  const what = end === "explore" ? esc(S.intro || "")
+    : end === "alight"
     ? (carText ? esc(carText) : "Where your train stops.")
     : focus.car
       ? `Your train stops on this track. Wait where car ${focus.car} stops (in red): ${esc(carText)}`
@@ -293,6 +305,7 @@ function card(S, end, focus, carText, routes) {
     <p>${what}</p>
     ${routes.main ? `<p class="st3d-key"><span><i class="st3d-sw" style="background:#d4122e"></i>Your way ${routes.d2 ? "to the next train" : "out"}</span>${
       routes.stepFree ? `<span><i class="st3d-sw" style="background:#0f8b8d"></i>Step-free way</span>` : ""}</p>` : ""}
+    <button class="btn small st3d-inside" type="button">${routes.main ? "Walk through it step by step" : "Look around inside"}</button>
     <p class="st3d-fine">Unofficial model from WMATA's station layouts and u/eable2's platform diagrams.
       Drag to turn; what's underground shows through the street.</p>`;
   el.querySelector(".st3d-close").addEventListener("click", close);
@@ -305,6 +318,8 @@ function close() {
   if (map.getLayer(LAYER)) map.removeLayer(LAYER);
   if (map.getLayer("buildings-3d") && guide.buildings != null)
     map.setPaintProperty("buildings-3d", "fill-extrusion-opacity", guide.buildings);
+  if (guide.maxZoom != null) map.setMaxZoom(guide.maxZoom);
+  guide.inside?.close();
   guide.card.remove(); guide.labels.remove();
   guide = null;
 }
@@ -328,8 +343,10 @@ async function open({ end, at, car, carText, next }) {
   }
   if (guide !== pending) return;            // closed or replaced while loading
   pending.card.remove();
-  const focus = focusFor(S, end, at, car);
-  const scene = buildScene(THREE, S, gltf, focus);
+  // Browsing (from Explore): every level solid, no train.
+  const focus = end === "explore" ? { lvl: null, dir: null, car: null, egresses: new Set(), exit: -1, lift: -1 }
+    : focusFor(S, end, at, car);
+  const { scene } = buildScene(THREE, S, gltf, focus);
   const routes = end === "alight" ? routesFor(S, focus, car, next) : {};
   if (routes.stepFree) scene.add(routeMesh(THREE, routes.stepFree, STEP_FREE));
   if (routes.main) scene.add(routeMesh(THREE, routes.main, ROUTE));
@@ -337,7 +354,20 @@ async function open({ end, at, car, carText, next }) {
   map.getContainer().appendChild(box);
   const c = card(S, end, focus, carText, routes);
   map.getContainer().appendChild(c);
-  guide = { card: c, labels: box, buildings: null };
+  guide = { card: c, labels: box, buildings: null, maxZoom: map.getMaxZoom(), inside: null };
+  // Close enough to see the way through: past the basemap's usual limit while a guide is open.
+  map.setMaxZoom(Math.max(guide.maxZoom, 20.5));
+  const mine = guide;
+  c.querySelector(".st3d-inside").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const { openInside } = await import("/static/station3d_inside.js");
+      if (guide !== mine) return;
+      mine.inside = openInside({ THREE, S, gltf, focus, routes, end, car, next, opener: btn,
+        onClose: () => { if (mine.inside) mine.inside = null; } });
+    } finally { btn.disabled = false; }
+  });
 
   window.dmv3d?.on || window.dmv3d?.set(true);
   if (map.getLayer("buildings-3d")) {
@@ -350,7 +380,7 @@ async function open({ end, at, car, carText, next }) {
   // Look across the platform at the rider's exit (or the middle of their train).
   const cars = focus.dir?.cars;
   const e = S.egresses[focus.exit];
-  const target = e ? e.anchor : cars ? cars[Math.floor(cars.length / 2)].pos : [0, -15, 0];
+  const target = e ? e.anchor : cars ? cars[Math.floor(cars.length / 2)].pos : S.views?.all?.target || [0, -15, 0];
   let bearing = map.getBearing();
   if (cars) {
     const a = toWorld(S.geo, cars[0].pos[0], cars[0].pos[2]), b = toWorld(S.geo, cars[7].pos[0], cars[7].pos[2]);
@@ -382,6 +412,8 @@ addEventListener("dmv3d", (e) => { if (!e.detail.on) close(); });   // the 3D vi
 
 window.dmvStation3d = {
   has: (code) => !!MODELS[code],
+  // A WMATA station's GTFS id (STN_D03_F03) -> one of its codes that has a model, or null.
+  codeFor: (stopId) => String(stopId || "").replace(/^STN_/, "").split("_").find((c) => MODELS[c]) || null,
   model: (code) => MODELS[code] || null,
   open,
   close,

@@ -183,6 +183,8 @@ async function showStop(map, f) {
   const p = f.properties, [lon, lat] = f.geometry.coordinates;
   const agency = state.data.agencies.find((a) => a.id === p.a);
   track("explore_stop", { detail: { agency: p.a } });
+  // Metro stations with a 3D model (station3d.js) can be opened from here.
+  const code3d = p.a === "wmata" ? window.dmvStation3d?.codeFor?.(p.id) : null;
   const box = openPopup(map, [lon, lat], `<strong>${esc(p.name)}</strong>
     <small><span class="xp-swatch" style="background:${esc(p.c)}"></span>${esc(agency?.name || p.a)}</small>
     <div class="xp-routes" aria-live="polite">Loading routes…</div>
@@ -190,6 +192,7 @@ async function showStop(map, f) {
       <button class="btn small primary" type="button" data-act="to">Go here</button>
       <button class="btn small quiet" type="button" data-act="from">Start here</button>
     </div>
+    ${code3d ? `<button class="btn small quiet xp-3d" type="button" data-act="3d">See this station in 3D</button>` : ""}
     <button class="link-btn" type="button" data-act="ask">Ask about this stop</button>`);
   const point = { lat, lon, label: p.name, source: "explore" };
   box.addEventListener("click", (e) => {
@@ -197,7 +200,8 @@ async function showStop(map, f) {
     if (!act) return;
     popup?.remove();
     track("explore_go", { detail: { act } });
-    if (act === "to") window.dmvTrip?.goTo(point);
+    if (act === "3d") window.dmvStation3d?.open({ end: "explore", at: { code: code3d } });
+    else if (act === "to") window.dmvTrip?.goTo(point);
     else if (act === "from") window.dmvTrip?.startFrom(point);
     else window.dmvChat?.ask(`Tell me about the ${agency?.name || ""} stop "${p.name}": which routes stop there, when they run, and how to pay.`);
   });
