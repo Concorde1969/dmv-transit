@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from anthropic import AsyncAnthropic
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from transit_mcp.chat import trip_tools
@@ -181,6 +181,17 @@ async def mcp_registry_auth() -> FileResponse:
 async def openai_apps_challenge() -> FileResponse:
     """OpenAI's domain check for the ChatGPT app directory: the token, as plain text."""
     return FileResponse(STATIC_DIR / "openai-apps-challenge", media_type="text/plain")
+
+
+@app.get("/.well-known/assetlinks.json", include_in_schema=False)
+async def asset_links() -> Response:
+    """Digital Asset Links for the Android app (a Trusted Web Activity, android/): the
+    signing-key fingerprints that let the app open this site full screen. Public by design."""
+    path = STATIC_DIR / "assetlinks.json"
+    if not path.exists():
+        return Response(status_code=404)
+    return FileResponse(path, media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/mcp-server")

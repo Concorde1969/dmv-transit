@@ -49,3 +49,13 @@ server-logs/
 
 # OpenAI plugin package, built from openai-plugin/dmv-transit/
 openai-plugin/*.zip
+
+# Android app (android/, built with Bubblewrap): never commit the signing key or builds
+*.keystore
+*.jks
+android/**/build/
+android/.gradle/
+android/local.properties
+*.aab
+*.apk
+*.idsig
