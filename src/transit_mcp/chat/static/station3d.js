@@ -23,7 +23,7 @@ const maplibregl = ML.default || ML;
 const BASE = "/static/stations3d";
 // Each level's WMATA code -> the model that has it.
 const MODELS = { D03: "lenfant", F03: "lenfant", A01: "metro_center", C01: "metro_center",
-  B01: "gallery_place", F01: "gallery_place", C10: "dca" };
+  B01: "gallery_place", F01: "gallery_place", C10: "dca", B03: "union_station", N10: "dulles" };
 export const KIND = { esc: "Escalator", stair: "Stairs", el: "Elevator", walk: "Walkway", exit: "Exit" };
 const LAYER = "station-3d";
 const GROUND = 0xeef2eb;          // the basemap's land color: the see-through street
