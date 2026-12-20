@@ -230,6 +230,19 @@ def test_reagan_nationals_headings_are_swapped():
     assert dupont["wb_dir"] == "Shady Grove"
 
 
+def test_dulles_escalator_follows_gtfs():
+    # The diagram has Dulles's escalator at 51; WMATA's GTFS (and the 3D model) at about 35.
+    files = dict(FILES, **{
+        "Stations.csv": STATIONS + "Washington Dulles International Airport,Dulles International Airport,,,,,,,TRUE,"
+                        "Island,Ashburn,Largo/New Carrollton,n\n",
+        "Egresses.csv": FILES["Egresses.csv"] + "Washington Dulles International Airport,esc,2,51,ne,d,TRUE,,,\n"
+                        "Washington Dulles International Airport,el,2,26,,,,26,,\n"})
+    stations = [{"code": c, "name": n, "lines": ls} for c, n, ls, *_ in WMATA]
+    stations.append({"code": "N10", "name": "Washington Dulles International Airport", "lines": ["SV"]})
+    xs = {(e["icon"], e["x"]) for e in parse(files, stations)["egresses"] if e["code"] == "N10"}
+    assert xs == {("esc", 35.0), ("el", 26.0)}
+
+
 def test_car_advice_by_airline(tmp_db):
     db = _db(tmp_db)
     leg = _ride("A01", "A03", "Shady Grove")

@@ -37,6 +37,11 @@ ICONS = {"esc", "stair", "el", "exit"}
 # use the north end; but the headings have Franconia-Springfield and Huntington trains
 # running left, i.e. north. They run south (GTFS: toward Potomac Yard).
 SWAP_DIRECTIONS = {"Washington National Airport"}
+# Egresses drawn somewhere else than the diagram has them, by (diagram, icon, x) -> x. Dulles:
+# WMATA's GTFS has the escalators' top (NODE_N10_MZ_ESC2_TP) near the middle of the
+# platform, at about diagram 35, not at 51 over the entrances; the 3D model follows GTFS
+# (user decision), so the car advice does too.
+MOVE_EGRESSES = {("Washington Dulles International Airport", "esc", 51.0): 35.0}
 
 
 class StationExitsOptions(BaseModel):
@@ -111,7 +116,8 @@ def parse(files: dict[str, str], stations: list[dict]) -> dict:
         side = "both"
         if ptype[code] in ("Side", "Gap Island"):
             side = {"1": "eb", "2": "wb"}.get((r.get("y") or "").strip(), "both")
-        egresses.append({"code": code, "icon": r["icon"], "side": side, "x": float(r["x"]),
+        x = MOVE_EGRESSES.get((r["nameStd"], r["icon"], float(r["x"])), float(r["x"]))
+        egresses.append({"code": code, "icon": r["icon"], "side": side, "x": x,
                          "x2": float(r["x2"]) if r.get("x2") else None,
                          "preferred": int((r.get("pref") or "").upper() == "TRUE"),
                          "label": labels.get((code, (r.get("exitLabel") or "").strip())),
