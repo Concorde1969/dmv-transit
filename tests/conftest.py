@@ -51,6 +51,9 @@ def isolated_settings(tmp_path, monkeypatch):
         ("CHATLOG_DB", "chatlog.db"),
     ):
         monkeypatch.setenv(var, str(tmp_path / sub))
+    # No live OpenStreetMap: an "all" ingest on an empty database would otherwise ask the
+    # public Overpass servers (minutes per try when they're busy) and hang the suite.
+    monkeypatch.setenv("OVERPASS_URLS", "[]")
     return Settings(_env_file=None)
 
 
