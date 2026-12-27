@@ -1,6 +1,7 @@
 // DMV Transit Analyzer: August 2025 riders at each rail station, bus route and bikeshare
 // dock, on the main site's map engine and basemap. All numbers are in data/demand.json,
-// built by ridership_analysis/scripts/build_map_data.py.
+// built by ridership_analysis/scripts/build_map_data.py. The "Try a new route" tab is planner.js,
+// loaded the first time it is opened.
 import * as ML from "/static/map/vendor/maplibre-gl.mjs";
 
 const maplibregl = ML.default || ML;
@@ -123,6 +124,7 @@ window.analyzerMap = map;
 
 const LAYERS = { metro: ["metro", "metro-label"], vre: ["vre", "vre-label"], bus: ["bus", "bus-hit", "bus-on"], cabi: ["cabi"] };
 const shown = { metro: true, vre: true, bus: true, cabi: false };
+let mode = "ridership";     // or "routes": planner.js then owns clicks on the map
 
 map.on("load", () => {
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;   // place names stay on top
@@ -167,9 +169,9 @@ map.on("load", () => {
 function applyLayers() {
   if (!map.getLayer("metro-label")) return;
   const vis = (id, on) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
-  for (const [kind, ids] of Object.entries(LAYERS)) ids.forEach((id) => vis(id, shown[kind]));
-  vis("rail-metro", shown.metro);
-  vis("rail-vre", shown.vre);
+  for (const [kind, ids] of Object.entries(LAYERS)) ids.forEach((id) => vis(id, mode === "ridership" && shown[kind]));
+  vis("rail-metro", mode === "routes" || shown.metro);
+  vis("rail-vre", mode === "routes" || shown.vre);
   const op = $("operator").value;
   const filter = op ? ["==", ["get", "operator"], op] : null;
   map.setFilter("bus", filter);
@@ -222,7 +224,7 @@ function pin(at, node, bus) {
   highlight(bus);
 }
 map.on("mousemove", (e) => {
-  if (!map.getLayer("metro-label")) return;
+  if (mode !== "ridership" || !map.getLayer("metro-label")) return;
   const hit = under(e.point);
   map.getCanvas().style.cursor = hit ? "pointer" : "";
   if (pinned) return;
@@ -232,7 +234,7 @@ map.on("mousemove", (e) => {
 });
 map.getCanvas().addEventListener("mouseleave", () => { popup.remove(); if (!pinned) highlight(null); });
 map.on("click", (e) => {
-  if (!map.getLayer("metro-label")) return;
+  if (mode !== "ridership" || !map.getLayer("metro-label")) return;
   const hit = under(e.point);
   if (hit) pin(hit.at || e.lngLat, hit.node, hit.bus); else unpin();
 });
@@ -312,6 +314,35 @@ $("yoy").append(...changes.map((s) => {
 $("breeze").append(...[...data.vabreeze_aug].sort((a, b) => b.aug_2025 - a.aug_2025).map((r) =>
   el("tr", {}, el("td", { textContent: r.route }), el("td", { textContent: num(r.aug_2025) }), el("td", { textContent: pct(r.vs_jul_2025_pct) }))));
 
+// ---------------------------------------------------------------- tabs
+const mapReady = new Promise((done) => (map.getLayer("metro-label") ? done() : map.on("load", () => done())));
+let planner = null;
+async function setMode(next) {
+  mode = next;
+  for (const m of ["ridership", "routes"]) {
+    $(`view-${m}`).hidden = m !== next;
+    $(`tab-${m}`).setAttribute("aria-selected", String(m === next));
+    $(`tab-${m}`).tabIndex = m === next ? 0 : -1;
+  }
+  $("sub").textContent = next === "routes" ? "Who would ride a new route" : "Where people rode in August 2025";
+  $("content").scrollTop = 0;
+  popup.remove(); unpin(); applyLayers(); drawKey(); sizeSheet();
+  map.getCanvas().style.cursor = next === "routes" ? "crosshair" : "";
+  if (next === "routes" && !planner) {
+    planner = import("./planner.js").then((m) => mapReady.then(() => m.start({ map, maplibregl, el, num, line, padding, phone, reduceMotion, sizeAt, ZOOMS })));
+    planner.catch(() => { planner = null; $("status").hidden = false; $("statusText").textContent = "The route model didn't load. Reload the page to try again."; });
+  }
+  planner?.then((p) => p.show(mode === "routes")).catch(() => {});
+}
+for (const m of ["ridership", "routes"]) {
+  $(`tab-${m}`).addEventListener("click", () => { setMode(m); history.replaceState(null, "", m === "routes" ? "#new-route" : location.pathname); });
+  $(`tab-${m}`).addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const other = $(m === "routes" ? "tab-ridership" : "tab-routes");
+    other.focus(); other.click();
+  });
+}
+
 // ---------------------------------------------------------------- phone sheet
 function sizeSheet() { document.documentElement.style.setProperty("--sheet", phone.matches ? `${panel.offsetHeight}px` : "0px"); }
 $("sheet").addEventListener("click", () => {
@@ -324,3 +355,4 @@ addEventListener("resize", sizeSheet);
 sizeSheet();
 drawTop();
 drawKey();
+if (/^#(new-route|r=)/.test(location.hash)) setMode("routes");

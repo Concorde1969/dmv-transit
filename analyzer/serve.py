@@ -14,7 +14,10 @@ from serve import STATIC, Handler as Base, Server  # noqa: E402
 
 PAGE = "/dmvtransit-analyzer/"
 FILES = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "app.css": "app.css",
-         "data/demand.json": "data/demand.json"}
+         "data/demand.json": "data/demand.json",
+         **{f: f for f in ("planner.js", "model.js", "worker.js", "engine.js")},
+         **{f"data/model/{f}.json": f"data/model/{f}.json"
+            for f in ("network", "demand", "counts", "zones", "summary", "corridors", "routes")}}
 
 
 class Handler(Base):

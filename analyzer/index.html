@@ -12,8 +12,8 @@
 </script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>DMV Transit Analyzer - ridership by station, route and dock</title>
-<meta name="description" content="A map of transit demand across DC, Maryland and Virginia in August 2025: riders at each Metrorail and VRE station, on each bus route and at each Capital Bikeshare dock. Independent and unofficial." />
+<title>DMV Transit Analyzer - ridership today, and who would ride a new route</title>
+<meta name="description" content="A map of transit demand across DC, Maryland and Virginia in August 2025: riders at each Metrorail and VRE station, on each bus route and at each Capital Bikeshare dock. Draw a new route to estimate who would ride it and which services they would come from. Independent and unofficial." />
 <meta name="theme-color" content="#064F30" />
 <link rel="icon" href="/favicon.ico" sizes="48x48" />
 <link rel="icon" href="/static/brand/icon-32.png" type="image/png" sizes="32x32" />
@@ -28,12 +28,18 @@
     <a class="home" href="/"><img src="/static/brand/icon-192.png" alt="DMV Transit home" width="44" height="44" /></a>
     <div>
       <h1 id="title">DMV Transit Analyzer</h1>
-      <p class="sub">Where people rode in August 2025</p>
+      <p class="sub" id="sub">Where people rode in August 2025</p>
     </div>
     <button type="button" id="sheet" aria-expanded="true" aria-controls="content">Hide</button>
   </header>
 
+  <div class="tabs" role="tablist" aria-label="What to look at">
+    <button type="button" role="tab" id="tab-ridership" aria-controls="view-ridership" aria-selected="true">Ridership today</button>
+    <button type="button" role="tab" id="tab-routes" aria-controls="view-routes" aria-selected="false" tabindex="-1">Try a new route</button>
+  </div>
+
   <div id="content">
+    <div id="view-ridership" role="tabpanel" aria-labelledby="tab-ridership">
     <section aria-labelledby="h-layers">
       <h2 id="h-layers">On the map</h2>
       <ul class="layers">
@@ -92,6 +98,53 @@
         <li>Route paths come from each agency's GTFS schedule feed. Loudoun routes 484 and 007 aren't drawn.</li>
       </ul>
     </details>
+    </div>
+
+    <div id="view-routes" role="tabpanel" aria-labelledby="tab-routes" hidden>
+      <div class="acts"><button type="button" id="undo">Undo stop</button><button type="button" id="clear">New route</button><button type="button" id="run" class="go">Estimate riders</button></div>
+      <div id="status" aria-live="polite" hidden><span id="statusText"></span><div class="bar"><i id="statusBar"></i></div></div>
+      <section id="result" aria-label="Estimate" hidden></section>
+
+      <section aria-labelledby="h-route">
+        <h2 id="h-route">Your route</h2>
+        <p class="note" id="hint">Tap or click the map to place stops. Each one snaps to the nearest existing stop.</p>
+        <label class="field">Name<input id="rname" maxlength="80" autocomplete="off" /></label>
+        <label class="field">Kind of service
+          <select id="kind"><option value="local">Local bus, 12 mph</option><option value="limited">Limited-stop bus, 15 mph</option><option value="brt">Bus lane or BRT, 19 mph</option><option value="express">Express or commuter bus, 28 mph</option><option value="rail">Rail, 31 mph</option></select></label>
+        <div class="two">
+          <label class="field">Peak: every … minutes<input id="hp" type="number" min="2" max="120" inputmode="numeric" /></label>
+          <label class="field">Off-peak (0 for none)<input id="ho" type="number" min="0" max="120" inputmode="numeric" /></label>
+        </div>
+        <p class="note" id="stopCount"></p>
+        <ol class="stops" id="stops"></ol>
+        <button type="button" class="link" id="share">Copy a link to this route</button>
+      </section>
+
+      <section aria-labelledby="h-show">
+        <div class="row"><h2 id="h-show">Circles show</h2>
+          <select id="zones" aria-label="What the circles show"><option value="riders">This route's riders</option><option value="tr">Transit trips today</option><option value="gap">Unmet demand</option><option value="all">Trips by every mode</option><option value="">Nothing</option></select></div>
+        <p class="note" id="zoneNote"></p>
+      </section>
+
+      <section aria-labelledby="h-opp">
+        <div class="row"><h2 id="h-opp">Promising corridors</h2>
+          <select id="rank" aria-label="Rank corridors by"><option value="gph">New trips per service hour</option><option value="rph">Riders per service hour</option><option value="riders">Total riders</option></select></div>
+        <p class="note" id="oppUnit"></p>
+        <ol class="top" id="opps"></ol>
+        <button type="button" class="link" id="moreOpps">Show all 24</button>
+      </section>
+
+      <section aria-labelledby="h-flows">
+        <h2 id="h-flows">Busy flows with little transit</h2>
+        <p class="note">Weekday trips by every mode between two areas about 3 miles across, and the share on transit</p>
+        <table><thead><tr><th scope="col">Between</th><th scope="col">All trips</th><th scope="col">Transit</th></tr></thead><tbody id="flows"></tbody></table>
+      </section>
+
+      <details>
+        <summary>How far to trust this</summary>
+        <ul id="trust"></ul>
+      </details>
+    </div>
 
     <footer>An independent, unofficial map. Not affiliated with WMATA or any transit agency.
       <a href="/">Plan a trip</a> · <a href="/privacy">Privacy</a></footer>
@@ -100,6 +153,7 @@
 
 <script src="/static/map/vendor/pmtiles.js"></script>
 <script src="/static/map/vendor/basemaps.js"></script>
+<script src="model.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

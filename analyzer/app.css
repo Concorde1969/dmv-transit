@@ -100,3 +100,44 @@ footer a { color: var(--focus); }
   select { font-size: 16px; }
   .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { bottom: var(--sheet, 46dvh); }
 }
+
+/* Tabs, and the "Try a new route" tab (planner.js) */
+:root { --new: #B8106B; }
+[hidden] { display: none !important; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 16px; padding: 4px; border-radius: 14px; background: var(--panel-2); }
+.tabs button { min-height: 40px; padding: 6px 8px; border: 0; border-radius: 11px; background: none; color: var(--ink-2); font-weight: 600; font-size: 14px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(32, 36, 42, 0.18); }
+#content { border-top: 1px solid var(--rule); }
+#panel header { border-bottom: 0; padding-bottom: 4px; }
+.acts { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--rule); }
+.acts button { flex: 1 1 auto; min-height: 42px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 12px; background: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+.acts .go { border-color: var(--new); background: var(--new); color: #fff; }
+.acts button:disabled { opacity: .45; cursor: default; }
+#status { padding: 12px 20px 0; font-size: 13.5px; color: var(--ink-2); }
+.bar { height: 5px; margin-top: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--new); }
+.big { margin: 0; font-size: 42px; line-height: 1.05; font-weight: 700; color: var(--new); font-variant-numeric: tabular-nums; }
+#result h3 { margin: 16px 0 0; font-size: 15px; }
+.change { margin-top: 6px; font-size: 13.5px; }
+.change li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 52px; align-items: center; gap: 8px; min-height: 26px; line-height: 1.2; }
+.change b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.change .track { position: relative; align-self: stretch; }
+.change .track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--ink-3); }
+.change .track i { position: absolute; top: calc(50% - 6px); height: 12px; min-width: 1px; background: var(--metro); border-radius: 0 3px 3px 0; }
+.change .track i.down { background: var(--vre); border-radius: 3px 0 0 3px; }
+.field { display: grid; gap: 4px; margin-top: 10px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.field input, .field select { width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 10px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 400; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+#stopCount { margin-top: 12px; font-weight: 600; color: var(--ink); font-size: 14px; }
+.stops li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; color: var(--ink-2); border-bottom: 1px solid var(--rule); }
+.stops li:last-child { border-bottom: 0; }
+.stops button { min-width: 36px; min-height: 34px; border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 17px; }
+@media (max-width: 720px) {
+  .tabs { margin: 2px 16px 10px; }
+  #panel.min .tabs { display: none; }
+  #panel { height: 52dvh; }
+  .acts { padding: 10px 16px; }
+  #status { padding-left: 16px; padding-right: 16px; }
+  .field input, .field select { font-size: 16px; min-height: 44px; }
+  .stops button { min-width: 44px; min-height: 44px; }
+}

@@ -51,13 +51,14 @@ www.{$SITE_DOMAIN} {
 		}
 	}
 
-	# DMV Transit Analyzer, the August 2025 ridership map: a static page from ./analyzer
-	# (mounted at /srv/analyzer). It uses the app's /static/map/ engine and /tiles/ basemap.
+	# DMV Transit Analyzer, the August 2025 ridership map and the new-route model: a static
+	# page from ./analyzer (mounted at /srv/analyzer). The model runs in the visitor's
+	# browser (WebAssembly in web workers), so it costs this server only the download. It uses the app's /static/map/ engine and /tiles/ basemap.
 	redir /dmvtransit-analyzer /dmvtransit-analyzer/ 308
 	handle_path /dmvtransit-analyzer/* {
 		root * /srv/analyzer
 		header Cache-Control "no-cache"
-		@files path / /index.html /app.js /app.css /data/demand.json
+		@files path / /index.html /app.js /app.css /planner.js /model.js /worker.js /engine.js /data/demand.json /data/model/*.json
 		handle @files {
 			file_server
 		}

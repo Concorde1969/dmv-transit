@@ -1,0 +1,26 @@
+# DMV Transit Analyzer (dmvtransit.com/dmvtransit-analyzer)
+
+A static page, served by Caddy (`deploy/Caddyfile`, which lists every file it may serve: add new ones there).
+
+| Tab | Code | Data |
+|---|---|---|
+| Ridership today | `app.js` | `data/demand.json`, from `ridership_analysis/scripts/build_map_data.py` |
+| Try a new route | `planner.js`, loaded when the tab is opened | `data/model/*.json`, from the `dmvdemand` package |
+
+The route model runs in the visitor's browser: `worker.js` (web workers) runs `model.js`, which drives `engine.js`,
+the path engine compiled from C to WebAssembly. It costs the server only a download of about 6 MB. It needs
+`'wasm-unsafe-eval'` and `worker-src 'self'` in the site's Content-Security-Policy, both already there.
+
+Links: `#new-route` opens the second tab, and `#r=kind~peak~offpeak~lng,lat~lng,lat~name` opens a drawn route.
+
+## Rebuild the model's data
+In the `dmvdemand` package: `python -m dmvdemand build`, `solve`, `train`, then `web`, which writes `network.json` and
+`demand.json`. `counts`, `zones`, `summary`, `corridors` and `routes` come from the same training run, so replace
+all seven together: they share stop, route and tract numbering.
+
+Trip patterns by every mode: Kang et al., *Multiscale dynamic human mobility flow dataset in the U.S. during the COVID-19
+epidemic*, Scientific Data 7:390 (2020). Population: 2020 Census. No person-level data is in any file.
+
+## Preview and deploy
+`python analyzer/serve.py`, then http://localhost:8771/dmvtransit-analyzer/. After a change to `deploy/Caddyfile`, recreate the
+Caddy container as well (`docker compose up -d --force-recreate caddy`): it keeps reading the old file otherwise.
