@@ -196,7 +196,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
     box.replaceChildren(
       el("p", { className: "big", textContent: num(riders) }),
       el("p", { className: "note", textContent: result.partial ? "riders a weekday so far"
-        : `riders a weekday. Tests on existing routes were typically off by a factor of ${COMPARE}, so think ${num(riders / COMPARE)} to ${num(riders * COMPARE)}.` }),
+        : `riders a weekday. When existing routes were hidden and predicted, about half landed within a factor of ${COMPARE}. Here that means ${num(riders / COMPARE)} to ${num(riders * COMPARE)}, and it could fall outside.` }),
       el("dl", { className: "totals" },
         fact(num(result.gain), "trips new to transit, from cars and other modes"), fact((hours ? riders / hours : 0).toFixed(1), "riders per service hour"),
         fact(num(hours), "service hours a weekday"), fact(num(result.min / 60), "rider-hours saved a weekday")),
@@ -301,7 +301,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
   $("trust").append(...[
     "This is an estimate for comparing ideas, not a forecast to plan service on.",
     `The model works out where people travel from the ridership on this map, the region's timetables, and trips by every mode. It matches ${close} of ${summary.agencies.length} agencies within about 3%. Its typical miss on a single route or station is ${after[1]}%, down from ${before[1]}% before fitting.`,
-    "The harder test: 258 bus routes were hidden from the model and predicted. 73% came out within a factor of two, and the typical miss was a factor of 1.5. Hidden rail stations were harder, with 61% within a factor of two.",
+    "The harder test: 258 bus routes were hidden from the model and predicted. 71% came out within a factor of two, and the typical miss was a factor of 1.5. Routes with under 500 riders a day tended to come out too high, typically 1.7 times the real count, and routes over 2,000 about 12% low. Hidden rail stations were harder, with 61% within a factor of two.",
     "Ridership is from August 2025 and timetables are from fall 2026. Trip patterns by every mode come from two weeks of October 2019 phone data, before remote work spread.",
     "Fairfax Connector, OmniRide, GoPGC, CUE and the Baltimore systems publish only totals, so their single routes are the model's guess.",
     "Routes run straight between stops at an average speed. Car times come from distance and density, not live traffic, and fares are a rough allowance.",
