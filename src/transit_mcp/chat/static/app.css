@@ -1146,3 +1146,16 @@ body.exploring .st3d-card { top: 140px; }
     height: calc(var(--vvh, 100dvh) - 2px - env(safe-area-inset-top, 0px)); }
   .panel.tall .sheet-handle, body.fullscreen .panel .sheet-handle { height: 54px; }
 }
+
+/* ---------- phones: a smaller 3D station card, so it covers less of the model ---------- */
+@media (max-width: 720px) {
+  .st3d-card { padding: 7px 10px 8px; font-size: 12.5px; line-height: 1.35; border-radius: 10px; }
+  .st3d-card p { margin: 4px 0 0; }
+  .st3d-head h2 { font-size: 14px; }
+  .st3d-close { width: 30px; height: 30px; font-size: 20px; margin: -4px -4px -4px 0; }
+  .st3d-key { gap: 2px 12px; }
+  .st3d-sw { width: 14px; height: 5px; }
+  .st3d-card .st3d-inside { min-height: 36px; margin-top: 6px; padding: 0 12px; font-size: 14px;
+    border-radius: 10px; }
+  .st3d-fine { font-size: 10.5px; }
+}
