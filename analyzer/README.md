@@ -16,10 +16,16 @@ Links: `#new-route` opens the second tab, and `#r=kind~peak~offpeak~lng,lat~lng,
 ## Rebuild the model's data
 In the `dmvdemand` package: `python -m dmvdemand build`, `solve`, `train`, then `web`, which writes `network.json` and
 `demand.json`. `counts`, `zones`, `summary`, `corridors` and `routes` come from the same training run, so replace
-all seven together: they share stop, route and tract numbering.
+all seven together: they share stop, route and tract numbering. After a retrain on the same network, `scripts/publish.py` and then
+`scripts/corridors.js` do this. The "Busy flows" table in `planner.js` is from the first training run.
+
+A new route also makes new trips: trips between two places grow by `((1 + odds after) / (1 + odds before))^gen`, with `gen` set so that
+without transit 21% of its trips would not be made (rider surveys at 19 US agencies, 1996–98). New transit trips are split by where
+they come from: car, walking and cycling, other, or not made today.
 
 Trip patterns by every mode: Kang et al., *Multiscale dynamic human mobility flow dataset in the U.S. during the COVID-19
-epidemic*, Scientific Data 7:390 (2020). Population: 2020 Census. No person-level data is in any file.
+epidemic*, Scientific Data 7:390 (2020). Population: 2020 Census. How residents of each county travel:
+TPB Regional Travel Survey 2017–18. No person-level data is in any file.
 
 ## Preview and deploy
 `python analyzer/serve.py`, then http://localhost:8771/dmvtransit-analyzer/. After a change to `deploy/Caddyfile`, recreate the

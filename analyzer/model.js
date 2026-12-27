@@ -36,19 +36,24 @@ class Model{
   baseline(d){ // calibrated trips to destination d, both periods
     const{cp,ct,cw,lam,par}=this.D,out=[]; for(const t of[0,1]){const s=this.solve(t,d,1),T=new Float32Array(this.nz),R=new Float32Array(this.nc);
       for(let i=0;i<this.nz;i++){const f=this.F(d,i),c=s.c[i];if(i===s.a||!f||!(c<230))continue;const car=this.car(i,s.a);if(this.d<.8)continue;
-        const t0=f*PSHARE*Math.min(1,(this.d-.8)/1.5)/(1+Math.exp(-(par.b0-par.th*(c-car))));if(t0<=.002)continue;let e=0;
+        const cap=f*PSHARE*Math.min(1,(this.d-.8)/1.5),z=par.b0-par.th*(c-car);if(cap/(1+Math.exp(-z))<=.002)continue;let e=0;
         for(let y=i*KZ;y<i*KZ+KZ&&s.ui[y]>=0;y++)for(let g=cp[s.ui[y]];g<cp[s.ui[y]+1];g++)e+=lam[ct[g]]*cw[g]*s.uq[y]*.01;
-        const v=T[i]=t0*Math.exp(Math.max(-7,Math.min(7,e)));for(let y=i*KZ;y<i*KZ+KZ&&s.ui[y]>=0;y++)R[s.ui[y]]+=v*s.uq[y]*.01}
+        const v=T[i]=cap/(1+Math.exp(-z-Math.max(-7,Math.min(7,e))));   // the atoms act on the odds, so transit never exceeds all trips
+        for(let y=i*KZ;y<i*KZ+KZ&&s.ui[y]>=0;y++)R[s.ui[y]]+=v*s.uq[y]*.01}
       out.push({c:s.c.slice(),T,R,u:this.v('ul').slice(0,s.np*this.nst),np:s.np})} this.base.set(d,out); return out}
   touched(b,t){const r=this.r;if(!r.h[t])return false;const n=r.nodes,bp=WPEN[r.kind],iv=IVT[r.kind];for(let q=0;q<b.np;q++){const o=q*this.nst;for(let l=0;l<n.length;l++){const ul=b.u[o+n[l]];if(ul>=180)continue;for(let k=0;k<n.length;k++)if(k!==l&&Math.abs(r.t[k]-r.t[l])*iv+bp+ul+1<b.u[o+n[k]])return true}}return false}
+  // Trips between two places grow when travel gets easier: x = ((1 + odds after)/(1 + odds before))^gen, with gen set so
+  // that taking all transit away would lose 21% of its trips, as riders say. from: new transit trips by where they
+  // come from [not made before, car, walk or bike, other].
   change(d){ // effect of the new route on trips to destination d; null when nothing changes
-    const B=this.base.get(d)||this.baseline(d),{par,mo,ma}=this.D; let out=null;
-    for(const t of[0,1]){const b=B[t];if(!this.touched(b,t))continue;const s=this.solve(t,d,0),a=s.a;out=out||{d,raw:new Float32Array(this.nc+1),o:new Float32Array(this.nz),n:new Float32Array(this.nz),min:0};
+    const B=this.base.get(d)||this.baseline(d),{par,mo,ma,wl,oth}=this.D; let out=null;
+    for(const t of[0,1]){const b=B[t];if(!this.touched(b,t))continue;const s=this.solve(t,d,0),a=s.a;out=out||{d,raw:new Float32Array(this.nc+1),o:new Float32Array(this.nz),n:new Float32Array(this.nz),min:0,from:new Float64Array(4)};
       for(let g=0;g<this.nc;g++)out.raw[g]-=b.R[g];
-      for(let i=0;i<this.nz;i++){const c1=s.c[i],c0=b.c[i],T=b.T[i];let v=T;const f0=this.F(d,i);
+      for(let i=0;i<this.nz;i++){const c1=s.c[i],c0=b.c[i],T=b.T[i];let v=T,made=0;const f0=this.F(d,i);
         if(i!==a&&f0&&c1<230&&!(c0<230&&Math.abs(c1-c0)<.05)){const car=this.car(i,a);if(this.d>=.8){const f=f0*PSHARE*Math.min(1,(this.d-.8)/1.5);
-          if(T>.002&&c0<230){const p=Math.min(T/f,.9),od=p/(1-p)*Math.exp(-par.th*(c1-c0));v=f*Math.max(1,T/f/.9)*od/(1+od)}
-          else{const k=par.b0+.5*(mo[i]+ma[a]),o1=Math.exp(k-par.th*(c1-car));let old=0;if(c0<230){const o0=Math.exp(k-par.th*(c0-car));old=f*o0/(1+o0)}v=Math.max(0,T+f*o1/(1+o1)-old)}}
+          if(T>.002&&c0<230){const p=Math.min(T/f,.9),od=p/(1-p)*Math.exp(-par.th*(c1-c0)),e=f*Math.max(1,T/f/.9),x=((1+od)*(1-p))**par.gen;v=e*x*od/(1+od);made=e*(x-1)}
+          else{const k=par.b0+.5*(mo[i]+ma[a]),o1=Math.exp(k-par.th*(c1-car));let old=0,o0=0;if(c0<230){o0=Math.exp(k-par.th*(c0-car));old=f*o0/(1+o0)}const x=((1+o1)/(1+o0))**par.gen;v=Math.max(0,T+f*x*o1/(1+o1)-old);made=f*(x-1)}
+          const m=v-T-made,w=m*Math.exp(-this.d/wl[i]),o=(m-w)*oth[i];out.from[0]+=made;out.from[1]+=m-w-o;out.from[2]+=w;out.from[3]+=o}
           if(c0<230)out.min+=T*(c0-c1)}
         out.o[i]+=v-T; if(v>0)for(let y=i*KZ;y<i*KZ+KZ&&s.ui[y]>=0;y++){const w=v*s.uq[y]*.01;out.raw[s.ui[y]]+=w;if(s.ui[y]===this.nc)out.n[i]+=w}}}
     return out}

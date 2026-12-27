@@ -15,6 +15,7 @@ const NOTES = {
   riders: "Where this route's weekday riders start and end their trips",
   tr: "Weekday transit trips to and from each census tract, from the model",
   gap: "Trips a direct, frequent service would win from other modes",
+  car: "Weekday trips by car today, drivers and passengers, from the model and the regional travel survey",
   all: "Weekday trips by every mode, mostly by car",
   "": "",
 };
@@ -65,7 +66,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
     map.getSource("np-stops").setData({ type: "FeatureCollection", features: at.map((a, i) => point(a, { end: i === 0 || i === at.length - 1 })) });
   }
   // Circles are scaled to the 13th-largest tract, so one airport or mall doesn't shrink the rest.
-  const top = Object.fromEntries(["all", "tr", "gap"].map((k) => [k, [...zones[k]].sort((a, b) => b - a)[12]]));
+  const top = Object.fromEntries(["all", "car", "tr", "gap"].map((k) => [k, [...zones[k]].sort((a, b) => b - a)[12]]));
   function drawZones() {
     const values = layer === "riders" ? result?.n : zones[layer];
     const most = layer === "riders" ? Math.max(1, ...(values || [])) : top[layer];
@@ -143,10 +144,10 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
         if (m.warm !== undefined) { warm[i] = m.warm; return drawStatus(); }
         if (!run || m.job !== job) return;
         run.done[i] = m.n;
-        if (m.A) { for (const k of ["raw", "o", "n"]) m.A[k].forEach((v, j) => { run[k][j] += v; }); run.min += m.A.min; }
+        if (m.A) { for (const k of ["raw", "o", "n"]) m.A[k].forEach((v, j) => { run[k][j] += v; }); run.min += m.A.min; m.A.from.forEach((v, j) => { run.from[j] += v; }); }
         if (m.done) run.finished++;
         const partial = run.finished < workers.length;
-        result = { raw: run.raw, n: run.n, gain: sum(run.o), min: run.min, partial };
+        result = { raw: run.raw, n: run.n, gain: sum(run.o), min: run.min, from: run.from, partial };
         if (!partial) { run = null; layer = "riders"; }
         drawResult(); drawZones(); drawStatus();
       };
@@ -165,19 +166,19 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
     cancel(); result = null; drawResult();
     if (!demand) { run = { done: [0], waiting: true }; loading.then(() => { if (run?.waiting) { run = null; estimate(); } }); return drawStatus(); }
     const Z = demand.lat.length, C = counts.length;
-    run = { raw: new Float64Array(C + 1), o: new Float64Array(Z), n: new Float64Array(Z), min: 0, done: workers.map(() => 0), finished: 0 };
+    run = { raw: new Float64Array(C + 1), o: new Float64Array(Z), n: new Float64Array(Z), min: 0, from: [0, 0, 0, 0], done: workers.map(() => 0), finished: 0 };
     workers.forEach((w) => w.postMessage({ job, route: { nodes: route.stops.map((s) => s[0]), t: minutes(), h: [route.hp, route.ho], kind: route.kind } }));
     drawStatus();
   }
 
   // -------------------------------------------------------------- the answer
-  function changes(title, note, rows) {
+  function changes(title, note, rows, show = (v) => signed(v, num)) {
     if (!rows.length) return [];
     const most = Math.max(...rows.map((r) => Math.abs(r[1])));
     return [el("h3", { textContent: title }), el("p", { className: "note", textContent: note }), el("ul", { className: "change" }, ...rows.map(([name, v]) => {
       const bar = el("i", { className: v < 0 ? "down" : "" }), w = 50 * Math.abs(v) / most;
       bar.style.left = `${v < 0 ? 50 - w : 50}%`; bar.style.width = `${w}%`;
-      return el("li", {}, el("span", { textContent: name }), el("span", { className: "track" }, bar), el("b", { textContent: signed(v, num) }));
+      return el("li", {}, el("span", { textContent: name }), el("span", { className: "track" }, bar), el("b", { textContent: show(v) }));
     }))];
   }
   function drawResult() {
@@ -198,8 +199,10 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
       el("p", { className: "note", textContent: result.partial ? "riders a weekday so far"
         : `riders a weekday. When existing routes were hidden and predicted, about half landed within a factor of ${COMPARE}. Here that means ${num(riders / COMPARE)} to ${num(riders * COMPARE)}, and it could fall outside.` }),
       el("dl", { className: "totals" },
-        fact(num(result.gain), "trips new to transit, from cars and other modes"), fact((hours ? riders / hours : 0).toFixed(1), "riders per service hour"),
+        fact(num(result.gain), "trips new to transit"), fact((hours ? riders / hours : 0).toFixed(1), "riders per service hour"),
         fact(num(hours), "service hours a weekday"), fact(num(result.min / 60), "rider-hours saved a weekday")),
+      ...changes("Where the new transit trips come from", "Weekday trips. The rest of the riders already use transit.",
+        [["Car trips today", result.from[1]], ["Trips not made today", result.from[0]], ["Walking and cycling", result.from[2]], ["School bus, taxi and other", result.from[3]]].filter((r) => r[1] >= 0.5), num),
       ...changes("Change by agency", "Weekday boardings, without the new route", largest(Object.entries(agencies), 7)),
       ...changes("Routes most affected", "Riders gained by feeding the route, or lost to it", largest(lines, 8)));
   }
@@ -210,13 +213,13 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
   function load(o) {
     cancel();
     route = { name: o.name, kind: o.kind, hp: o.h[0], ho: o.h[1], stops: o.stops.map((s) => [...s]) };
-    result = { raw: sparse(o.raw, counts.length + 1), n: sparse(o.n, corridors.at.length), gain: o.gain, min: o.min, partial: false };
+    result = { raw: sparse(o.raw, counts.length + 1), n: sparse(o.n, corridors.at.length), gain: o.gain, min: o.min, from: o.from, partial: false };
     layer = "riders";
     drawForm(); drawRoute(); drawZones(); drawResult(); drawStatus(); fit();
   }
   function drawOpps() {
     const by = $("rank").value, f = score[by];
-    $("oppUnit").textContent = { gph: "Best of 450 corridors tested. Trips new to transit for each hour of service.", rph: "Best of 450 corridors tested. Riders for each hour of service.", riders: "Best of 450 corridors tested. Riders a weekday." }[by];
+    $("oppUnit").textContent = { gph: "Picked from 450 corridors tested. Trips new to transit for each hour of service.", rph: "Picked from 450 corridors tested. Riders for each hour of service.", riders: "Picked from 450 corridors tested. Riders a weekday." }[by];
     $("opps").replaceChildren(...[...list].sort((a, b) => f(b) - f(a)).slice(0, allOpps ? undefined : 6).map((o, i) => {
       const b = el("button", { type: "button" }, el("span", { className: "n", textContent: i + 1 }),
         el("span", {}, o.name, el("small", { textContent: `${num(o.riders)} riders, ${num(o.gain)} new to transit` })),
@@ -300,13 +303,15 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
   const close = summary.agencies.filter((a) => Math.abs(a.after / a.actual - 1) <= 0.035).length, before = summary.hist[0], after = summary.hist.at(-1);
   $("trust").append(...[
     "This is an estimate for comparing ideas, not a forecast to plan service on.",
-    `The model works out where people travel from the ridership on this map, the region's timetables, and trips by every mode. It matches ${close} of ${summary.agencies.length} agencies within about 3%. Its typical miss on a single route or station is ${after[1]}%, down from ${before[1]}% before fitting.`,
-    "The harder test: 258 bus routes were hidden from the model and predicted. 71% came out within a factor of two, and the typical miss was a factor of 1.5. Routes with under 500 riders a day tended to come out too high, typically 1.7 times the real count, and routes over 2,000 about 12% low. Hidden rail stations were harder, with 61% within a factor of two.",
+    `The model works out where people travel from the ridership on this map, the region's timetables, and trips by every mode. It matches ${close} of ${summary.agencies.length} agencies within about 3%. Its typical miss on a single route or station is ${after[1]}%, down from ${before[1]}% before fitting. A few places miss by more, because the phone data shows too few trips there: Metro Center comes out about a third low.`,
+    "The harder test: 258 bus routes were hidden from the model and predicted. 70% came out within a factor of two, and the typical miss was a factor of 1.5. Routes with under 500 riders a day tended to come out too high, typically 1.7 times the real count, and routes over 2,000 about 15% low. Hidden rail stations were harder, with 57% within a factor of two.",
     "Ridership is from August 2025 and timetables are from fall 2026. Trip patterns by every mode come from two weeks of October 2019 phone data, before remote work spread.",
+    "Some trips only happen because transit makes them possible. In federal surveys at 19 U.S. transit agencies, 21% of transit trips would not have been made without it. The model lets trips between two places grow as travel between them gets easier, at the rate that matches that answer. Those surveys are from 1996–98 and were not designed to represent the whole country, so this is the least certain part of the estimate.",
+    "Car trips are trips by every mode, less transit, less the share each county's residents walk, cycle or make another way in the regional travel survey of 2017–18. Longer trips are less likely to be on foot. The Baltimore area isn't in that survey, so it uses the regional shares.",
     "Fairfax Connector, OmniRide, GoPGC, CUE and the Baltimore systems publish only totals, so their single routes are the model's guess.",
     "Routes run straight between stops at an average speed. Car times come from distance and density, not live traffic, and fares are a rough allowance.",
     "Southern Av, Naylor Rd, Suitland and Branch Av had no usable counts that month. New routes can't carry riders to Baltimore, though today's trips there are counted.",
-    "Trip patterns: Kang and others, Multiscale dynamic human mobility flow dataset, Scientific Data 7:390 (2020). Population: 2020 Census. Trip totals: Transportation Planning Board survey, 2017–18.",
+    "Trip patterns: Kang and others, Multiscale dynamic human mobility flow dataset, Scientific Data 7:390 (2020). Population: 2020 Census. Trip totals and how people travel: Transportation Planning Board Regional Travel Survey, 2017–18. Trips not made without transit: U.S. DOT, 2002 Conditions and Performance report, chapter 14.",
     "The model runs in your browser, not on our server.",
   ].map((t) => el("li", { textContent: t })));
 
