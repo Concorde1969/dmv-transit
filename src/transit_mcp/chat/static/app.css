@@ -1013,4 +1013,118 @@ body.following .step-pin:not(.current) { opacity: 0.75; }
 .xp-popup .xp-3d { margin-top: 8px; display: block; }
 /* With Explore on, the 3D station card sits below Explore's folded bar. */
 body.exploring .st3d-card { top: 140px; }
-@media (max-width: 720px) { body.exploring .st3d-card { top: calc(124px + env(safe-area-inset-top, 0px)); } }
+@media (max-width: 720px) { body.exploring .st3d-card { top: calc(114px + env(safe-area-inset-top, 0px)); } }
+
+/* ---------- phones: smaller and calmer ---------- */
+/* A smaller logo and Menu, a lower sheet that leaves more map, and type a step smaller
+   throughout. Inputs stay at 16px (smaller makes iPhones zoom in on tap). The logo ends
+   56px down: the tall sheet, Explore and the 3D card sit under it (app.js's drag stops
+   match: 58% of the screen, and 64px from the top). */
+@media (max-width: 720px) {
+  body { font-size: 16px; }
+  .brand-logo { width: 64px; }
+  .ask-btn { min-height: 40px; gap: 7px; font-size: 15.5px; }
+  .menu-btn { padding: 0 14px 0 11px; }
+  .menu-btn svg { width: 18px; height: 18px; }
+  .maplibregl-ctrl-group button, .maplibregl-ctrl-group .map3d-btn { width: 36px; height: 36px; }
+  .maplibregl-ctrl-group .map3d-btn { font-size: 13.5px; }
+  .maplibregl-ctrl-attrib { font-size: 11px; }
+
+  .panel { height: 58dvh; }
+  .panel.tall { height: calc(100dvh - 64px - env(safe-area-inset-top, 0px)); }
+  body.fullscreen .panel, body.fullscreen .panel.tall {
+    top: calc(var(--vvt, 0px) + 64px + env(safe-area-inset-top, 0px));
+    height: calc(var(--vvh, 100dvh) - 64px - env(safe-area-inset-top, 0px)); }
+  .sheet-handle { height: 30px; }
+  .where { padding: 0 12px 10px; }
+  .fields { gap: 6px; }
+  .field { min-height: 44px; gap: 10px; padding: 0 12px; }
+  .field input { font-size: 16px; padding: 8px 0; }
+  .field .dot { width: 12px; height: 12px; }
+  .swap { width: 36px; height: 36px; }
+  .fields .swap { right: 46px; }
+  .modes { margin-top: 8px; }
+  .modes-label { font-size: 13px; margin-bottom: 4px; }
+  .modes-row { gap: 6px; padding-bottom: 2px; scrollbar-width: none; }
+  .modes-row::-webkit-scrollbar { display: none; }
+  .mode-chip { min-height: 38px; padding: 0 12px 0 9px; font-size: 14.5px; gap: 6px; }
+
+  .thread { padding: 10px 12px 4px; }
+  .welcome .hello { font-size: 16.5px; line-height: 1.35; margin-bottom: 10px; }
+  .starters { gap: 6px; }
+  .chip { min-height: 44px; padding: 8px 12px; gap: 10px; font-size: 15.5px; border-radius: 12px; }
+  .chip svg { width: 18px; height: 18px; }
+  .plug { margin-top: 12px; font-size: 13.5px; }
+  .composer { padding: 6px 10px; gap: 6px; }
+  .composer textarea { min-height: 44px; padding: 10px 12px; font-size: 16px; border-radius: 12px; }
+  .composer .send { width: 48px; }
+  .composer .icon-btn { width: 44px; height: 44px; border-radius: 12px; }
+  .fine { font-size: 11.5px; padding: 4px 14px calc(8px + env(safe-area-inset-bottom, 0px)); line-height: 1.4; }
+
+  .trip-block { padding: 10px 10px 12px; margin-bottom: 14px; border-radius: 16px; }
+  .trip-ends strong { font-size: 17px; }
+  .trip-ends small { font-size: 14px; }
+  .trip-clear { min-height: 40px; font-size: 14px; padding: 0 12px 0 8px; }
+  .option { grid-template-columns: 68px 1fr; gap: 2px 12px; padding: 12px 12px 10px; margin-top: 8px;
+    border-radius: 14px; }
+  .count .n { font-size: 34px; }
+  .count .u { font-size: 13.5px; }
+  .count.now .n { font-size: 24px; }
+  .count.later .n { font-size: 21px; }
+  .pill { height: 28px; padding: 0 9px; font-size: 14.5px; }
+  .option .meta { font-size: 14.5px; }
+  .status-line { font-size: 15px; }
+  .notice { font-size: 15.5px; padding: 12px 14px; }
+
+  .peek { min-height: 56px; }
+  .peek-text strong { font-size: 16px; }
+  .peek-text small { font-size: 14px; }
+  .journey { max-height: 46dvh; padding: 8px 12px 10px; }
+
+  .explore-card { top: calc(58px + env(safe-area-inset-top, 0px)); }
+  .explore-card.open { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  body.exploring .panel:not(.tall) { height: 36dvh; }
+  .st3d-card { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .menu-list { top: calc(56px + env(safe-area-inset-top, 0px)); padding: 4px; border-radius: 16px; }
+  .menu-list button { min-height: 44px; gap: 12px; padding: 0 14px; font-size: 15.5px; }
+  .menu-list svg { width: 20px; height: 20px; }
+  /* With trips or answers showing, the list gets the room: the chips keep their place
+     without their label, and the fine print folds to one line (the full disclaimer shows
+     before the first search and in About this site). */
+  .panel.started .modes-label { display: none; }
+  .panel.started .modes { margin-top: 6px; }
+  .panel.started .fine-mid { display: none; }
+  .panel.started .fine strong::after { content: " \00b7"; font-weight: 400; }
+  .panel.started .fine { padding-top: 2px; }
+  .detail { padding: 4px 6px 8px; }
+  .detail-head { gap: 10px; margin: 4px 4px 10px; }
+  .detail-head .big { font-size: 24px; white-space: nowrap; }
+  .step { grid-template-columns: 34px 1fr; gap: 10px; }
+  .step .body { padding-bottom: 12px; }
+  .step .title { font-size: 16px; }
+  .step .sub { font-size: 14.5px; }
+  .follow-btn { min-height: 46px; font-size: 15.5px; }
+  .jn-count { font-size: 13.5px; }
+  .jn-close { min-height: 38px; padding: 0 12px; font-size: 15px; }
+  .jn-row { grid-template-columns: 34px 1fr; gap: 10px; }
+  .jn-num { width: 34px; height: 34px; font-size: 16px; }
+  .jn-title { margin: 4px 0 2px; font-size: 17px; }
+  .jn-sub { font-size: 15px; }
+  .jn-nav { gap: 8px; margin-top: 8px; }
+  .jn-nav .btn { min-height: 48px; font-size: 16px; }
+  .suggest { left: 12px; right: 12px; padding: 4px; }
+  .suggest li { padding: 9px 10px; font-size: 15.5px; }
+  .suggest li small { font-size: 13px; }
+  /* Signed in: "Your places" and the trip-mode chips take turns in one row's space. Before
+     a trip, the places (they pick where to); once a trip shows, the chips (they change it).
+     Saved places still lead the suggestions when a field is tapped. */
+  .quick { margin-top: 8px; }
+  .quick-label { font-size: 13px; margin-bottom: 4px; }
+  .quick-row { gap: 6px; padding-bottom: 2px; scrollbar-width: none; }
+  .quick-row::-webkit-scrollbar { display: none; }
+  .quick-chip { min-height: 40px; padding: 0 12px 0 10px; gap: 6px; font-size: 15px; max-width: 210px; }
+  .quick-chip svg { width: 18px; height: 18px; }
+  .quick-chip small { font-size: 12px; }
+  .where:not(.planned) .quick:not([hidden]) ~ .modes { display: none; }
+  .where.planned .quick { display: none; }
+}

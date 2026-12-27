@@ -328,7 +328,7 @@ function endDrag(e) {
   panel.classList.remove("dragging");
   panel.style.height = "";
   const exploring = document.body.classList.contains("exploring");
-  const stops = [["min", 0], ["normal", innerHeight * (exploring ? 0.38 : 0.62)], ["tall", innerHeight - 76]];
+  const stops = [["min", 0], ["normal", innerHeight * (exploring ? 0.36 : 0.58)], ["tall", innerHeight - 64]];   // app.css, phones
   const [name] = stops.reduce((best, s) => (Math.abs(s[1] - aim) < Math.abs(best[1] - aim) ? s : best));
   if (name !== "tall") document.activeElement?.blur?.();   // the keyboard goes too
   if (name === "min") { setTall(false); setMin(true, { focus: false }); return; }
@@ -1623,6 +1623,7 @@ function placeParam(params, key) {
 }
 
 function syncUrl() {
+  $("whereForm").classList.toggle("planned", Boolean(state.to));   // app.css: phones swap rows
   const p = new URLSearchParams();
   // Saved places (a hotel, a home) never go into the address bar or shared links.
   if (state.to?.source === "saved" || state.from?.source === "saved") {
