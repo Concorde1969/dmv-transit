@@ -13,6 +13,11 @@ the path engine compiled from C to WebAssembly. It costs the server only a downl
 
 Links: `#new-route` opens the second tab, and `#r=kind~peak~offpeak~lng,lat~lng,lat~name` opens a drawn route.
 
+## Google Analytics
+Same tag as the rest of the site, so visits show under the page path `/dmvtransit-analyzer/`. Events: `analyzer_new_route_open`,
+`analyzer_corridor_open` (`corridor`), `analyzer_estimate_start`, `analyzer_estimate_done` and `analyzer_route_share` (`route_type`).
+Never send the stops or name of a drawn route: the privacy page says we don't.
+
 ## Rebuild the model's data
 In the `dmvdemand` package: `python -m dmvdemand build`, `solve`, `train`, then `web`, which writes `network.json` and
 `demand.json`. `counts`, `zones`, `summary`, `corridors` and `routes` come from the same training run, so replace

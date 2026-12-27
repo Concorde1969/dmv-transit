@@ -315,9 +315,12 @@ $("breeze").append(...[...data.vabreeze_aug].sort((a, b) => b.aug_2025 - a.aug_2
   el("tr", {}, el("td", { textContent: r.route }), el("td", { textContent: num(r.aug_2025) }), el("td", { textContent: pct(r.vs_jul_2025_pct) }))));
 
 // ---------------------------------------------------------------- tabs
+// Which tools get used, for Google Analytics (the tag is in index.html). Never send a drawn route's stops or name.
+const track = (name, about) => window.gtag?.("event", name, about);
 const mapReady = new Promise((done) => (map.getLayer("metro-label") ? done() : map.on("load", () => done())));
 let planner = null;
 async function setMode(next) {
+  if (next === "routes" && mode !== next) track("analyzer_new_route_open");
   mode = next;
   for (const m of ["ridership", "routes"]) {
     $(`view-${m}`).hidden = m !== next;
@@ -329,7 +332,7 @@ async function setMode(next) {
   popup.remove(); unpin(); applyLayers(); drawKey(); sizeSheet();
   map.getCanvas().style.cursor = next === "routes" ? "crosshair" : "";
   if (next === "routes" && !planner) {
-    planner = import("./planner.js").then((m) => mapReady.then(() => m.start({ map, maplibregl, el, num, line, padding, phone, reduceMotion, sizeAt, ZOOMS })));
+    planner = import("./planner.js").then((m) => mapReady.then(() => m.start({ map, maplibregl, el, num, line, padding, phone, reduceMotion, sizeAt, ZOOMS, track })));
     planner.catch(() => { planner = null; $("status").hidden = false; $("statusText").textContent = "The route model didn't load. Reload the page to try again."; });
   }
   planner?.then((p) => p.show(mode === "routes")).catch(() => {});

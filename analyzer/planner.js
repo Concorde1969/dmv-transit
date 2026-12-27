@@ -31,7 +31,7 @@ const get = async (file) => {
 };
 const signed = (v, num) => `${Math.round(v) > 0 ? "+" : Math.round(v) < 0 ? "−" : ""}${num(Math.abs(v))}`;
 
-export async function start({ map, maplibregl, el, num, line, padding, phone, reduceMotion, ZOOMS }) {
+export async function start({ map, maplibregl, el, num, line, padding, phone, reduceMotion, ZOOMS, track }) {
   const [counts, zones, summary, corridors, routes] = await Promise.all(["counts", "zones", "summary", "corridors", "routes"].map(get));
   let net = null, demand = null;              // the model's own data, larger, loaded in the background
   let route = { name: "", kind: "limited", hp: 12, ho: 20, stops: [] };     // stops: [node, lng, lat, name]
@@ -148,7 +148,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
         if (m.done) run.finished++;
         const partial = run.finished < workers.length;
         result = { raw: run.raw, n: run.n, gain: sum(run.o), min: run.min, from: run.from, partial };
-        if (!partial) { run = null; layer = "riders"; }
+        if (!partial) { run = null; layer = "riders"; track("analyzer_estimate_done", { route_type: route.kind }); }
         drawResult(); drawZones(); drawStatus();
       };
       w.postMessage({ init: 1, N: net, D: demand, mine });
@@ -161,6 +161,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
     drawStatus();
   }).catch((e) => { failure = e.message || String(e); run = null; drawStatus(); });
 
+  function begin() { track("analyzer_estimate_start", { route_type: route.kind }); estimate(); }
   function estimate() {
     if (route.stops.length < 2 || failure) return drawStatus();
     cancel(); result = null; drawResult();
@@ -224,7 +225,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
       const b = el("button", { type: "button" }, el("span", { className: "n", textContent: i + 1 }),
         el("span", {}, o.name, el("small", { textContent: `${num(o.riders)} riders, ${num(o.gain)} new to transit` })),
         el("b", { textContent: by === "riders" ? num(o.riders) : f(o).toFixed(1) }));
-      b.addEventListener("click", () => { load(o); $("content").scrollTop = 0; });
+      b.addEventListener("click", () => { track("analyzer_corridor_open", { corridor: o.name }); load(o); $("content").scrollTop = 0; });
       return el("li", {}, b);
     }));
     $("moreOpps").textContent = allOpps ? "Show the top 6" : `Show all ${list.length}`;
@@ -282,7 +283,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
 
   $("undo").addEventListener("click", () => { route.stops.pop(); edited(); });
   $("clear").addEventListener("click", () => { route = { ...route, name: "New route", stops: [] }; edited(); });
-  $("run").addEventListener("click", () => { estimate(); $("content").scrollTop = 0; });
+  $("run").addEventListener("click", () => { begin(); $("content").scrollTop = 0; });
   $("rname").addEventListener("input", (e) => { route.name = e.target.value; });
   $("kind").addEventListener("change", (e) => { route.kind = e.target.value; edited(); });
   $("hp").addEventListener("change", (e) => { route.hp = Math.max(2, Math.min(120, Math.round(+e.target.value) || 12)); edited(); });
@@ -291,6 +292,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
   $("rank").addEventListener("change", drawOpps);
   $("moreOpps").addEventListener("click", () => { allOpps = !allOpps; drawOpps(); });
   $("share").addEventListener("click", async () => {
+    track("analyzer_route_share", { route_type: route.kind });
     const url = `${location.origin}${location.pathname}${toHash()}`;
     history.replaceState(null, "", toHash());
     let said = "Link copied";
@@ -324,7 +326,7 @@ export async function start({ map, maplibregl, el, num, line, padding, phone, re
     loading.then(() => {
       if (!net || route.stops.length) return;
       for (const at of shared.at) { const { stop } = nearest(at); if (route.stops.at(-1)?.[0] !== stop[0]) route.stops.push(stop); }
-      edited(); fit(); estimate();
+      edited(); fit(); begin();
     });
   } else load(list.find((o) => o.name.startsWith("Crystal City, Courthouse")) || list[0]);
 
