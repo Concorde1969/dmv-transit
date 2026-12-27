@@ -1159,3 +1159,96 @@ body.exploring .st3d-card { top: 140px; }
     border-radius: 10px; }
   .st3d-fine { font-size: 10.5px; }
 }
+
+/* ---------- phones: one step more compact ---------- */
+/* Text a step smaller everywhere but where riders type (16px: iPhones zoom in on less).
+   The logo and Menu sit at the very top (1px and 3px), and the tall sheet reaches the
+   top edge with them riding in its handle strip (app.js: the tall stop is 0px). */
+@media (max-width: 720px) {
+  body { font-size: 15px; }
+  .brand { top: calc(1px + env(safe-area-inset-top, 0px)); }
+  .topbar { top: calc(3px + env(safe-area-inset-top, 0px)); }
+  .menu-list, .explore-card { top: calc(48px + env(safe-area-inset-top, 0px)); }
+  .explore-card.open, .st3d-card { top: calc(54px + env(safe-area-inset-top, 0px)); }
+  body.exploring .st3d-card { top: calc(104px + env(safe-area-inset-top, 0px)); }
+  .panel.tall { height: calc(100dvh - env(safe-area-inset-top, 0px)); }
+  body.fullscreen .panel, body.fullscreen .panel.tall {
+    top: calc(var(--vvt, 0px) + env(safe-area-inset-top, 0px));
+    height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px)); }
+  .panel.tall .sheet-handle, body.fullscreen .panel .sheet-handle { height: 50px; }
+
+  .ask-btn { font-size: 14.5px; }
+  .menu-list button { font-size: 14.5px; min-height: 42px; }
+  .modes-label, .quick-label { font-size: 12px; }
+  .mode-chip { font-size: 13.5px; min-height: 36px; }
+  .quick-chip { font-size: 14px; min-height: 38px; }
+  .quick-chip small { font-size: 11.5px; }
+  .suggest li { font-size: 14.5px; }
+  .suggest li small { font-size: 12px; }
+  .welcome .hello { font-size: 15.5px; }
+  .chip { font-size: 14.5px; min-height: 42px; }
+  .plug { font-size: 12.5px; }
+  .fine { font-size: 11px; }
+
+  .trip-ends strong { font-size: 16px; }
+  .trip-ends small, .trip-clear { font-size: 13px; }
+  .trip-past { font-size: 14px; }
+  .count .n { font-size: 30px; }
+  .count .u { font-size: 12.5px; }
+  .count.now .n { font-size: 21px; }
+  .count.later .n { font-size: 19px; }
+  .pill { height: 26px; font-size: 13.5px; }
+  .option .meta { font-size: 13.5px; }
+  .status-line { font-size: 14px; }
+  .notice { font-size: 14.5px; }
+  .save-place { font-size: 14.5px; min-height: 40px; }
+  .detail-head .big { font-size: 21px; }
+  .step .title { font-size: 15px; }
+  .step .sub { font-size: 13.5px; }
+  .follow-btn { font-size: 14.5px; }
+  .plan-time { font-size: 14px; }
+  .plan-name small { font-size: 13px; }
+
+  .msg .who { font-size: 12.5px; }
+  .msg.assistant .bubble h2, .msg.assistant .bubble h3 { font-size: 16px; }
+  .thinking { font-size: 14.5px; }
+  details.trace { font-size: 13.5px; }
+
+  .peek-text strong { font-size: 15px; }
+  .peek-text small { font-size: 13px; }
+  .jn-count { font-size: 12.5px; }
+  .jn-close { font-size: 14px; }
+  .jn-title { font-size: 16px; }
+  .jn-sub { font-size: 14px; }
+  .jn-nav .btn { font-size: 15px; min-height: 46px; }
+
+  .xp-head h2 { font-size: 14px; }
+  .xp-status, .xp-bulk .link-btn { font-size: 12.5px; }
+  .xp-list summary, .xp-layers { font-size: 14px; }
+  .xp-agency small { font-size: 11.5px; }
+  .xp-popup strong { font-size: 15px; }
+  .xp-popup .xp-long { font-size: 14px; }
+  .xp-popup small, .xp-options, .xp-more summary { font-size: 12.5px; }
+  .xp-popup .link-btn, .xp-cost { font-size: 13.5px; }
+  .xp-routes, .xp-pick-text { font-size: 13px; }
+  .xp-popup .xp-pick-text small { font-size: 12px; }
+  .xp-note { font-size: 12px; }
+  .xp-pill { font-size: 12px; }
+  .saved-popup strong { font-size: 15.5px; }
+  .saved-popup small { font-size: 13px; }
+
+  .st3d-card { font-size: 12px; }
+  .st3d-head h2 { font-size: 13px; }
+  .st3d-card .st3d-inside { font-size: 13px; min-height: 34px; }
+  .st3d-top h2 { font-size: 15px; padding: 6px 12px; }
+  .st3d-steps { padding: 10px 12px; }
+  .st3d-count, .st3d-hint { font-size: 12px; }
+  .st3d-text { font-size: 15px; }
+  .st3d-levels { font-size: 13px; }
+
+  .drawer-head h2 { font-size: 18px; }
+  .acct-sub { font-size: 15.5px; }
+  .acct-who, .acct-form label, .acct-form legend, .report-intro, .report-form label { font-size: 14.5px; }
+  .acct-fine, .report-fine { font-size: 12.5px; }
+  .acct-status, .report-status { font-size: 14px; }
+}
