@@ -1128,3 +1128,21 @@ body.exploring .st3d-card { top: 140px; }
   .where:not(.planned) .quick:not([hidden]) ~ .modes { display: none; }
   .where.planned .quick { display: none; }
 }
+
+/* ---------- phones: logo and Menu at the top; the tall sheet rises to meet them ---------- */
+/* Logo 4-50px down, Menu centered beside it. Drawn tall (dragged up, or while searching),
+   the sheet's top edge sits level with them and its handle strip grows, so the logo and
+   Menu ride in that strip either side of the handle (app.js: the tall stop is 2px). */
+@media (max-width: 720px) {
+  .brand { top: calc(4px + env(safe-area-inset-top, 0px)); }
+  .topbar { top: calc(7px + env(safe-area-inset-top, 0px)); }
+  .menu-list { top: calc(52px + env(safe-area-inset-top, 0px)); }
+  .explore-card { top: calc(52px + env(safe-area-inset-top, 0px)); }
+  .explore-card.open, .st3d-card { top: calc(58px + env(safe-area-inset-top, 0px)); }
+  body.exploring .st3d-card { top: calc(108px + env(safe-area-inset-top, 0px)); }
+  .panel.tall { height: calc(100dvh - 2px - env(safe-area-inset-top, 0px)); }
+  body.fullscreen .panel, body.fullscreen .panel.tall {
+    top: calc(var(--vvt, 0px) + 2px + env(safe-area-inset-top, 0px));
+    height: calc(var(--vvh, 100dvh) - 2px - env(safe-area-inset-top, 0px)); }
+  .panel.tall .sheet-handle, body.fullscreen .panel .sheet-handle { height: 54px; }
+}
