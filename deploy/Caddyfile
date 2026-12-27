@@ -51,6 +51,21 @@ www.{$SITE_DOMAIN} {
 		}
 	}
 
+	# DMV Transit Analyzer, the August 2025 ridership map: a static page from ./analyzer
+	# (mounted at /srv/analyzer). It uses the app's /static/map/ engine and /tiles/ basemap.
+	redir /dmvtransit-analyzer /dmvtransit-analyzer/ 308
+	handle_path /dmvtransit-analyzer/* {
+		root * /srv/analyzer
+		header Cache-Control "no-cache"
+		@files path / /index.html /app.js /app.css /data/demand.json
+		handle @files {
+			file_server
+		}
+		handle {
+			error 404
+		}
+	}
+
 	# The MCP server for other LLMs (it checks API keys itself).
 	reverse_proxy /mcp mcp:8766 {
 		lb_try_duration 20s

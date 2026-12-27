@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-BXZC03P0DK"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-BXZC03P0DK');
+</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>DMV Transit Analyzer - ridership by station, route and dock</title>
+<meta name="description" content="A map of transit demand across DC, Maryland and Virginia in August 2025: riders at each Metrorail and VRE station, on each bus route and at each Capital Bikeshare dock. Independent and unofficial." />
+<meta name="theme-color" content="#064F30" />
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
+<link rel="icon" href="/static/brand/icon-32.png" type="image/png" sizes="32x32" />
+<link rel="stylesheet" href="/static/map/vendor/maplibre-gl.css" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<div id="map" role="region" aria-label="Map of transit demand in the DC region, August 2025"></div>
+
+<main id="panel" aria-labelledby="title">
+  <header>
+    <a class="home" href="/"><img src="/static/brand/icon-192.png" alt="DMV Transit home" width="44" height="44" /></a>
+    <div>
+      <h1 id="title">DMV Transit Analyzer</h1>
+      <p class="sub">Where people rode in August 2025</p>
+    </div>
+    <button type="button" id="sheet" aria-expanded="true" aria-controls="content">Hide</button>
+  </header>
+
+  <div id="content">
+    <section aria-labelledby="h-layers">
+      <h2 id="h-layers">On the map</h2>
+      <ul class="layers">
+        <li><label><input type="checkbox" data-layer="metro" checked /><span class="dot metro"></span>Metrorail stations</label></li>
+        <li><label><input type="checkbox" data-layer="vre" checked /><span class="dot vre"></span>VRE stations</label></li>
+        <li><label><input type="checkbox" data-layer="bus" checked /><span class="dash"></span>Bus routes</label>
+          <select id="operator" aria-label="Bus operator">
+            <option value="">All operators</option>
+            <option>Metrobus</option><option>Ride On</option><option>Loudoun</option><option>ART</option><option>DASH</option>
+          </select></li>
+        <li><label><input type="checkbox" data-layer="cabi" /><span class="dot cabi"></span>Bikeshare docks</label></li>
+      </ul>
+      <div class="key" id="key" role="img" aria-label="Circle sizes for 1,000, 5,000 and 15,000 riders on an average weekday"></div>
+      <p class="note">Station circles and bus lines grow with average weekday riders. Dock dots grow with daily trips.</p>
+    </section>
+
+    <section aria-labelledby="h-totals">
+      <h2 id="h-totals">The region in numbers</h2>
+      <dl class="totals" id="totals"></dl>
+    </section>
+
+    <section aria-labelledby="h-top">
+      <div class="row"><h2 id="h-top">Busiest</h2>
+        <select id="topKind" aria-label="What to rank">
+          <option value="metro">Metrorail stations</option>
+          <option value="vre">VRE stations</option>
+          <option value="bus">Bus routes</option>
+          <option value="cabi">Bikeshare docks</option>
+        </select></div>
+      <p class="note" id="topUnit"></p>
+      <ol class="top" id="top"></ol>
+      <button type="button" class="link" id="more"></button>
+    </section>
+
+    <section aria-labelledby="h-yoy">
+      <h2 id="h-yoy">Change from August 2024</h2>
+      <p class="note">Total monthly ridership on each system</p>
+      <ul class="yoy" id="yoy"></ul>
+    </section>
+
+    <section aria-labelledby="h-breeze">
+      <h2 id="h-breeze">Virginia Breeze intercity coaches</h2>
+      <table><thead><tr><th scope="col">Route</th><th scope="col">Riders</th><th scope="col">From July</th></tr></thead>
+        <tbody id="breeze"></tbody></table>
+    </section>
+
+    <details>
+      <summary>About the numbers</summary>
+      <ul>
+        <li>Metrorail counts are entries and Metrobus counts are boardings, from WMATA's Ridership Data Portal. VRE counts are August boardings divided by 21 weekdays.</li>
+        <li>Ride On, ART and Loudoun County Transit are average weekday riders from each agency. DASH publishes monthly totals, so its routes show the August total divided by 31 days.</li>
+        <li>Bikeshare counts are trips that started or ended at each dock, from Capital Bikeshare's trip data. Trips that ended away from a dock are counted only where they started.</li>
+        <li>Change from August 2024 uses the Federal Transit Administration's National Transit Database. Virginia Breeze riders come from Virginia's Department of Rail and Public Transportation.</li>
+        <li>MTA Maryland, MARC, Fairfax Connector, CUE, OmniRide, GoPGC, VanGO, RTA and Anne Arundel County have system totals only, so they aren't drawn on the map.</li>
+        <li>Branch Av, Suitland and Naylor Rd recorded about 200 entries a weekday, with no data on some days. That pattern fits a closure of that part of the Green Line.</li>
+        <li>Route paths come from each agency's GTFS schedule feed. Loudoun routes 484 and 007 aren't drawn.</li>
+      </ul>
+    </details>
+
+    <footer>An independent, unofficial map. Not affiliated with WMATA or any transit agency.
+      <a href="/">Plan a trip</a> · <a href="/privacy">Privacy</a></footer>
+  </div>
+</main>
+
+<script src="/static/map/vendor/pmtiles.js"></script>
+<script src="/static/map/vendor/basemaps.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

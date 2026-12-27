@@ -82,6 +82,8 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       # Colorado Connector map at /colorado-connector/ (static files; see deploy/Caddyfile)
       - ./coco:/srv/coco:ro
+      # Ridership map at /dmvtransit-analyzer/ (static files; see deploy/Caddyfile)
+      - ./analyzer:/srv/analyzer:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
