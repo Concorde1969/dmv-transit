@@ -1,6 +1,10 @@
 // Explore: every stop and route in the region on the map (/api/explore,
 // chat/explore_api.py), with a legend to choose agencies and layers. Tap a stop for the
 // routes that serve it and to plan a trip there; tap a route to ask the assistant about it.
+//
+// Metrorail is on the map all the time (the small /api/explore?only=metro): its lines and
+// stations, tappable for a station's popup and departure board. Opening Explore loads the
+// whole network and shows the agencies ticked in its list, Metrorail to start with.
 import * as ML from "/static/map/vendor/maplibre-gl.mjs";
 import { track } from "/static/track.js";
 
@@ -11,8 +15,10 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isPhone = () => matchMedia("(max-width: 720px)").matches;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-const state = { on: false, data: null, loading: null, hidden: new Set(), show: { routes: true, stops: true, hubs: false, parking: true, events: true } };
-const PARKING_COLOR = "#1565c0", EVENT_COLOR = "#C25B32";
+const METRO = "wmata";
+const state = { on: false, data: null, metro: null, full: null, shown: new Set([METRO]),
+  show: { routes: true, stops: true, hubs: false, parking: true } };
+const PARKING_COLOR = "#1565c0";
 let popup = null;
 
 // Google's encoded polyline -> [[lon, lat], ...]
@@ -42,13 +48,7 @@ function label(short, long, kind) {
   return short || long || "Route";
 }
 
-async function load() {
-  if (state.data) return state.data;
-  state.loading ||= fetch("/api/explore").then((r) => {
-    if (!r.ok) throw new Error("explore");
-    return r.json();
-  });
-  const [raw, events] = await Promise.all([state.loading, holidayEvents()]);
+function build(raw) {
   const agencies = raw.agencies;
   const routes = { type: "FeatureCollection", features: [] };
   raw.routes.forEach(([a, id, short, long, color, kind, lines]) => {
@@ -67,20 +67,30 @@ async function load() {
     geometry: { type: "Point", coordinates: [lot.lon, lot.lat] } })) };
   const counts = {};
   raw.routes.forEach(([a]) => { counts[agencies[a].id] = (counts[agencies[a].id] || 0) + 1; });
-  const happenings = { type: "FeatureCollection", features: events.map((ev, i) => ({
-    type: "Feature", properties: { i, name: ev.name, now: Boolean(ev.open_now) },
-    geometry: { type: "Point", coordinates: [ev.lon, ev.lat] } })) };
-  state.data = { agencies, routes, stops, hubs, parking, lots: raw.parking || [], counts, happenings, events };
-  $("exploreEventsToggle").hidden = !events.length;
-  return state.data;
+  return { agencies, routes, stops, hubs, parking, lots: raw.parking || [], counts };
 }
 
-// Holiday markets and events (/api/events): shared with the welcome's seasonal suggestion.
-let eventsLoading = null;
-function holidayEvents() {
-  eventsLoading ||= fetch("/api/events").then((r) => (r.ok ? r.json() : { events: [] }))
-    .then((d) => d.events || []).catch(() => []);
-  return eventsLoading;
+const fetchNet = (url) => fetch(url).then((r) => {
+  if (!r.ok) throw new Error("explore");
+  return r.json();
+}).then(build);
+
+// Just Metrorail, for the map at all times; the whole network once Explore opens.
+function loadMetro() {
+  state.metro ||= fetchNet("/api/explore?only=metro").catch((e) => { state.metro = null; throw e; });
+  return state.metro;
+}
+function loadFull() {
+  state.full ||= fetchNet("/api/explore").catch((e) => { state.full = null; throw e; });
+  return state.full;
+}
+
+// Draw (or redraw) the map's network layers from this payload.
+function useData(map, data) {
+  state.data = data;
+  if (!map.getSource("explore-routes")) { addLayers(map); return; }
+  for (const [id, key] of [["explore-routes", "routes"], ["explore-stops", "stops"],
+    ["explore-hubs", "hubs"], ["explore-parking", "parking"]]) map.getSource(id).setData(data[key]);
 }
 
 // ------------------------------------------------------------------ map layers
@@ -91,7 +101,6 @@ function addLayers(map) {
   map.addSource("explore-stops", { type: "geojson", data: d.stops });
   map.addSource("explore-hubs", { type: "geojson", data: d.hubs });
   map.addSource("explore-parking", { type: "geojson", data: d.parking });
-  map.addSource("explore-events", { type: "geojson", data: d.happenings });
   // Under the trip layers, so a planned trip stays on top.
   const before = map.getLayer("others-line") ? "others-line" : undefined;
   map.addLayer({ id: "explore-hubs", type: "circle", source: "explore-hubs", minzoom: 11,
@@ -126,16 +135,6 @@ function addLayers(map) {
     layout: { "text-field": "P", "text-font": ["Noto Sans Medium"], "text-allow-overlap": true,
               "text-size": ["interpolate", ["linear"], ["zoom"], 9, 9, 14, 14] },
     paint: { "text-color": "#ffffff" } }, before);
-  // Holiday markets: a terracotta dot with a white ring (a dark ring while it's open now),
-  // named from zoom 11.
-  map.addLayer({ id: "explore-events", type: "circle", source: "explore-events",
-    paint: { "circle-color": EVENT_COLOR, "circle-stroke-color": ["case", ["get", "now"], "#7A2E12", "#ffffff"],
-             "circle-stroke-width": ["case", ["get", "now"], 3, 2],
-             "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 6, 14, 11] } }, before);
-  map.addLayer({ id: "explore-events-label", type: "symbol", source: "explore-events", minzoom: 11,
-    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": 12.5,
-              "text-offset": [0, 1.3], "text-anchor": "top", "text-max-width": 12, "text-optional": true },
-    paint: { "text-color": "#7A2E12", "text-halo-color": "#ffffff", "text-halo-width": 1.8 } }, before);
   map.addLayer({ id: "explore-labels", type: "symbol", source: "explore-stops",
     filter: ["any", ["all", ["get", "rail"], [">=", ["zoom"], 11]], [">=", ["zoom"], 16]],
     layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": 12,
@@ -145,8 +144,9 @@ function addLayers(map) {
 }
 
 function applyFilters(map) {
-  if (!map.getSource("explore-routes")) return;
-  const shown = state.data.agencies.map((a) => a.id).filter((id) => !state.hidden.has(id));
+  if (!map?.getSource("explore-routes")) return;
+  // Outside Explore, Metrorail alone; in it, the agencies ticked in the list.
+  const shown = state.on ? [...state.shown] : [METRO];
   const byAgency = ["in", ["get", "a"], ["literal", shown]];
   map.setFilter("explore-bus", ["all", ["!=", ["get", "kind"], "rail"], byAgency]);
   map.setFilter("explore-rail", ["all", ["==", ["get", "kind"], "rail"], byAgency]);
@@ -154,12 +154,14 @@ function applyFilters(map) {
   map.setFilter("explore-rail-stops", ["all", ["get", "rail"], byAgency]);
   map.setFilter("explore-labels", ["all", byAgency,
     ["any", ["all", ["get", "rail"], [">=", ["zoom"], 11]], [">=", ["zoom"], 16]]]);
-  const vis = (on) => (state.on && on ? "visible" : "none");
-  for (const id of ["explore-bus", "explore-rail", "explore-route-hi"]) map.setLayoutProperty(id, "visibility", vis(state.show.routes));
-  for (const id of ["explore-stops", "explore-rail-stops", "explore-labels"]) map.setLayoutProperty(id, "visibility", vis(state.show.stops));
-  map.setLayoutProperty("explore-hubs", "visibility", vis(state.show.hubs));
-  for (const id of ["explore-parking", "explore-parking-p"]) map.setLayoutProperty(id, "visibility", vis(state.show.parking));
-  for (const id of ["explore-events", "explore-events-label"]) map.setLayoutProperty(id, "visibility", vis(state.show.events));
+  const vis = (on) => (on ? "visible" : "none");
+  const routes = !state.on || state.show.routes, stops = !state.on || state.show.stops;
+  for (const id of ["explore-bus", "explore-rail", "explore-route-hi"]) map.setLayoutProperty(id, "visibility", vis(routes));
+  for (const id of ["explore-stops", "explore-rail-stops", "explore-labels"]) map.setLayoutProperty(id, "visibility", vis(stops));
+  map.setLayoutProperty("explore-hubs", "visibility", vis(state.on && state.show.hubs));
+  for (const id of ["explore-parking", "explore-parking-p"]) map.setLayoutProperty(id, "visibility", vis(state.on && state.show.parking));
+  // A little lighter outside Explore, so a planned trip stands out above the lines.
+  map.setPaintProperty("explore-rail", "line-opacity", state.on ? 0.9 : 0.7);
 }
 
 // ------------------------------------------------------------------ taps and popups
@@ -250,34 +252,6 @@ function showParking(map, f) {
   });
 }
 
-function showEvent(map, f) {
-  const ev = state.data.events[f.properties.i];
-  track("explore_event");
-  const next = ev.next_open;
-  const when = ev.open_now ? `Open now, until ${esc(next.hours.split(" to ")[1])}`
-    : `Next open ${esc(next.day)}, ${esc(next.hours)}`;
-  const source = (() => { try { return new URL(ev.source).hostname.replace(/^www\./, ""); } catch (_) { return "the organizer"; } })();
-  const more = [ev.summary, ev.getting_there, ev.notes].filter(Boolean).map((t) => `<p class="xp-note">${esc(t)}</p>`).join("");
-  const box = openPopup(map, f.geometry.coordinates, `<strong>${esc(ev.name)}</strong>
-    <small><span class="xp-swatch" style="background:${EVENT_COLOR}"></span>${esc(ev.venue || ev.address || "")}</small>
-    <p class="xp-cost">${when}</p>
-    <ul class="xp-options"><li>${esc(ev.dates)}</li>${(ev.usual_hours || []).map((h) => `<li>${esc(h)}</li>`).join("")}${ev.cost ? `<li>${esc(ev.cost)}</li>` : ""}</ul>
-    ${more ? `<details class="xp-more"><summary>More about this event</summary>${more}</details>` : ""}
-    <p class="xp-note">From <a href="${esc(ev.source)}" target="_blank" rel="noopener">${esc(source)}</a>${ev.checked ? `, checked ${esc(ev.checked)}` : ""}.</p>
-    <div class="popup-actions"><button class="btn small primary" type="button" data-act="to">Go here</button>
-      <button class="btn small quiet" type="button" data-act="ask">Ask about it</button></div>`);
-  const [lon, lat] = f.geometry.coordinates;
-  const point = { lat, lon, label: ev.name, source: "explore" };
-  box.addEventListener("click", (e) => {
-    const act = e.target.closest("button")?.dataset.act;
-    if (!act) return;
-    popup?.remove();
-    track("explore_go", { detail: { act, event: true } });
-    if (act === "to") window.dmvTrip?.goTo(point);
-    else window.dmvChat?.ask(`Tell me about the ${ev.name}: when it's open, what it costs, and the easiest way to get there by transit.`);
-  });
-}
-
 // The lines under a tap, once each (a route is drawn as several pieces): rail first.
 const MAX_PICK = 60;            // the list scrolls; past this, zoom in
 function routesHere(hits) {
@@ -351,21 +325,22 @@ function wireMap(map) {
   wired = true;
   const stopLayers = ["explore-rail-stops", "explore-stops"], routeLayers = ["explore-rail", "explore-bus"];
   map.on("click", (e) => {
-    if (!state.on) return;
+    // Outside Explore only Metrorail is drawn (and tappable); not while following a trip.
+    if (!state.on && document.body.classList.contains("following")) return;
     const pad = isPhone() ? 12 : 6;
     const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-    const live = (ids) => ids.filter((id) => map.getLayoutProperty(id, "visibility") !== "none");
-    const ev = map.queryRenderedFeatures(box, { layers: live(["explore-events"]) })[0];
-    if (ev) return showEvent(map, ev);
+    const live = (ids) => ids.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
     const lot = map.queryRenderedFeatures(box, { layers: live(["explore-parking"]) })[0];
     if (lot) return showParking(map, lot);
+    // On a phone the sheet folds to its bar (as in Explore), so the popup isn't behind it.
+    const room = () => { if (!state.on && isPhone()) window.dmvPanel?.minimize(); };
     const stop = map.queryRenderedFeatures(box, { layers: live(stopLayers) })[0];
-    if (stop) return showStop(map, stop);
+    if (stop) { room(); return showStop(map, stop); }
     const routes = routesHere(map.queryRenderedFeatures(box, { layers: live(routeLayers) }));
-    if (routes.length) showRoute(map, routes, e.lngLat);
+    if (routes.length) { room(); showRoute(map, routes, e.lngLat); }
   });
-  for (const id of ["explore-events", "explore-parking", ...stopLayers, ...routeLayers]) {
-    map.on("mouseenter", id, () => { if (state.on) map.getCanvas().style.cursor = "pointer"; });
+  for (const id of ["explore-parking", ...stopLayers, ...routeLayers]) {
+    map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
     map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
   }
 }
@@ -376,7 +351,7 @@ function renderAgencies() {
   const rows = d.agencies.filter((a) => d.counts[a.id] || d.stops.features.some((s) => s.properties.a === a.id));
   rows.sort((a, b) => (b.rail - a.rail) || a.name.localeCompare(b.name));
   list.innerHTML = rows.map((a) => `<label class="xp-agency">
-      <input type="checkbox" value="${esc(a.id)}"${state.hidden.has(a.id) ? "" : " checked"} />
+      <input type="checkbox" value="${esc(a.id)}"${state.shown.has(a.id) ? " checked" : ""} />
       <span class="xp-swatch" style="background:${esc(a.color)}"></span>
       <span class="xp-name">${esc(a.name)}</span>
       <small>${d.counts[a.id] ? `${d.counts[a.id]} route${d.counts[a.id] === 1 ? "" : "s"}` : ""}</small>
@@ -390,7 +365,7 @@ function setOn(on) {
   card.hidden = !on;
   document.body.classList.toggle("exploring", on);
   if (!on) { popup?.remove(); setLayers(false); if (isPhone()) window.dmvPanel?.show(); }
-  if (map?.getSource("explore-routes")) applyFilters(map);
+  applyFilters(map);
 }
 
 let opened = false;
@@ -408,13 +383,12 @@ async function open() {
   card.classList.add("busy");
   $("exploreStatus").textContent = "Loading every stop and route…";
   try {
-    await load();
-    // The map is set up once its trip layers exist (app.js adds them on "load").
-    if (!map.getLayer("others-line")) await new Promise((res) => map.once("load", res));
-    addLayers(map);
+    const data = await loadFull();
+    await mapReady(map);
+    useData(map, data);
     renderAgencies();
     applyFilters(map);
-    $("exploreStatus").textContent = `${state.data.routes.features.length.toLocaleString()} routes, ${state.data.stops.features.length.toLocaleString()} stops. Zoom in for bus stops; tap a stop or route for details.`;
+    $("exploreStatus").textContent = `${data.routes.features.length.toLocaleString()} routes, ${data.stops.features.length.toLocaleString()} stops. Metrorail is on; tick others to add them. Zoom in for bus stops; tap a stop or route for details.`;
     if (map.getZoom() > 11.5 && !window.dmvTrip?.screen()) map.easeTo({ zoom: 11, duration: reduceMotion ? 0 : 700 });
     if (!isPhone()) window.dmvPanel?.lower();
     card.classList.remove("busy");
@@ -445,17 +419,37 @@ $("exploreClose").addEventListener("click", () => { setOn(false); btn.focus(); }
 card.addEventListener("change", (e) => {
   const t = e.target;
   const map = window.dmvMap;
-  if (t.matches(".xp-agency input")) t.checked ? state.hidden.delete(t.value) : state.hidden.add(t.value);
+  if (t.matches(".xp-agency input")) t.checked ? state.shown.add(t.value) : state.shown.delete(t.value);
   else if (t.dataset.show) state.show[t.dataset.show] = t.checked;
   if (map) applyFilters(map);
 });
-$("exploreAll").addEventListener("click", () => { state.hidden.clear(); renderAgencies(); applyFilters(window.dmvMap); });
-$("exploreNone").addEventListener("click", () => {
-  state.data.agencies.forEach((a) => state.hidden.add(a.id)); renderAgencies(); applyFilters(window.dmvMap);
+$("exploreAll").addEventListener("click", () => {
+  state.data.agencies.forEach((a) => state.shown.add(a.id)); renderAgencies(); applyFilters(window.dmvMap);
 });
+$("exploreNone").addEventListener("click", () => { state.shown.clear(); renderAgencies(); applyFilters(window.dmvMap); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.on && !popup?.isOpen()) setOn(false); });
 
-window.dmvExplore = { open, close: () => setOn(false), events: holidayEvents };
+window.dmvExplore = { open, close: () => setOn(false) };
+
+// The map is set up once its trip layers exist (app.js adds them on "load").
+async function mapReady(map) {
+  if (!map.getLayer("others-line")) await new Promise((res) => map.once("load", res));
+}
+
+// Metrorail on the map from the start.
+(function metroAlways() {
+  const started = Date.now();
+  const wait = setInterval(async () => {
+    const map = window.dmvMap;
+    if (!map) { if (Date.now() - started > 15000) clearInterval(wait); return; }
+    clearInterval(wait);
+    try {
+      const data = await loadMetro();
+      await mapReady(map);
+      if (!state.data) { useData(map, data); applyFilters(map); }
+    } catch (_) { /* the map works without it; Explore loads the network itself */ }
+  }, 100);
+})();
 
 // The installed app's "Explore the map" shortcut opens /?explore=1.
 if (new URLSearchParams(location.search).get("explore") === "1") {

@@ -1,8 +1,9 @@
 """Explore: every stop and route in the region, for the map's Explore layer.
 
     GET /api/explore                    -> agencies, routes, stops and transfer hubs
+    GET /api/explore?only=metro         -> just Metrorail's lines and stations (the map
+                                           shows them all the time; small)
     GET /api/explore/stop?feed=&id=     -> one stop: its agency and the routes serving it
-    GET /api/events                     -> holiday markets and events that haven't ended
 
 The network comes from the agencies' GTFS feeds already in the database: for each route,
 its busiest shape in each direction (drawn from ``gtfs_shapes``), clipped to the region
@@ -199,6 +200,22 @@ def stop_detail(db: Database, feed: str, stop_id: str, agency_names: dict[str, s
             "wheelchair": wheelchair, "routes": routes, "hub": hub}
 
 
+METRO = "wmata"
+
+
+def metro_only(data: dict) -> dict:
+    """The network with only Metrorail's lines and stations (every agency is still listed,
+    so the browser's agency numbers match the full network's)."""
+    idx = next((i for i, a in enumerate(data["agencies"]) if a["id"] == METRO), None)
+    return {**data, "routes": [r for r in data["routes"] if r[0] == idx],
+            "stops": [s for s in data["stops"] if s[0] == idx], "hubs": [], "parking": []}
+
+
+def _pack(data: dict) -> tuple[bytes, str]:
+    body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+    return body, '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+
+
 class ExploreCache:
     """The network payload, rebuilt when the timetables change."""
 
@@ -207,6 +224,8 @@ class ExploreCache:
         self.key: tuple | None = None
         self.body: bytes = b""
         self.etag: str = ""
+        self.metro_body: bytes = b""
+        self.metro_etag: str = ""
         self.limiter = RateLimiter(120, 6000)       # stop look-ups per visitor
 
     @staticmethod
@@ -224,17 +243,19 @@ class ExploreCache:
                                  "'shapes_filled_at'").fetchone()
         return (feeds[0], feeds[1], hubs, lots, filled[0] if filled else None)
 
-    def get(self, settings, agency_names: dict[str, str]) -> tuple[bytes, str]:
+    def get(self, settings, agency_names: dict[str, str],
+            metro: bool = False) -> tuple[bytes, str]:
         with self._lock, Database(settings.db_path) as db:
             version = self._version(db)
             if version != self.key:
                 data = build_network(db, agency_names)
-                self.body = json.dumps(data, separators=(",", ":")).encode("utf-8")
-                self.etag = '"' + hashlib.sha256(self.body).hexdigest()[:20] + '"'
+                self.body, self.etag = _pack(data)
+                self.metro_body, self.metro_etag = _pack(metro_only(data))
                 self.key = version
-                log.info("explore: %d routes, %d stops, %d hubs, %d KB", len(data["routes"]),
-                         len(data["stops"]), len(data["hubs"]), len(self.body) // 1024)
-            return self.body, self.etag
+                log.info("explore: %d routes, %d stops, %d hubs, %d KB (Metrorail %d KB)",
+                         len(data["routes"]), len(data["stops"]), len(data["hubs"]),
+                         len(self.body) // 1024, len(self.metro_body) // 1024)
+            return (self.metro_body, self.metro_etag) if metro else (self.body, self.etag)
 
 
     def warm(self, settings, agency_names: dict[str, str]) -> None:
@@ -258,30 +279,14 @@ def _names(request: Request) -> dict[str, str]:
 
 
 @router.get("/api/explore")
-async def network(request: Request) -> Response:
+async def network(request: Request, only: str = "") -> Response:
     settings = request.app.state.settings
-    body, etag = await asyncio.to_thread(_cache(request).get, settings, _names(request))
+    body, etag = await asyncio.to_thread(_cache(request).get, settings, _names(request),
+                                         only == "metro")
     headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(body, media_type="application/json", headers=headers)
-
-
-@router.get("/api/events")
-async def holiday_events(request: Request) -> JSONResponse:
-    """Holiday markets and events that haven't ended (planning/events.toml), each with its
-    next open day, for the map and the welcome's seasonal suggestion."""
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    from transit_mcp.planning import events
-
-    now = datetime.now(ZoneInfo(request.app.state.settings.timezone))
-    found = events.upcoming(now.date())
-    for e in found:
-        e["open_now"] = events.is_open_now(e["next_open"], now)
-    return JSONResponse({"today": now.date().isoformat(), "events": found},
-                        headers={"Cache-Control": "public, max-age=300"})
 
 
 @router.get("/api/explore/stop")

@@ -110,3 +110,14 @@ def test_explore_endpoints(isolated_settings, monkeypatch):
         assert s.status_code == 200 and s.json()["routes"][0]["short"] == "D80"
         assert c.get("/api/explore/stop", params={"feed": "x", "id": "y"}).status_code == 404
         assert 'id="exploreBtn"' in c.get("/").text
+
+
+def test_metro_only_keeps_metrorail_and_every_agency():
+    from transit_mcp.chat.explore_api import metro_only
+
+    data = {"agencies": [{"id": "metrobus"}, {"id": "wmata"}],
+            "routes": [[0, "10A"], [1, "RED"]], "stops": [[0, "1"], [1, "STN_A01_C01"]],
+            "hubs": [[38.9, -77.0, 3, 2]], "parking": [{"id": "lot"}], "region": {}}
+    m = metro_only(data)
+    assert m["routes"] == [[1, "RED"]] and m["stops"] == [[1, "STN_A01_C01"]]
+    assert m["hubs"] == [] and m["parking"] == [] and m["agencies"] == data["agencies"]
