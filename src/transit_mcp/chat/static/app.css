@@ -1252,3 +1252,21 @@ body.exploring .st3d-card { top: 140px; }
   .acct-fine, .report-fine { font-size: 12.5px; }
   .acct-status, .report-status { font-size: 14px; }
 }
+
+/* ---------- Stations in 3D: a button left of Menu, and its list (app.js) ---------- */
+.st3d-btn svg { color: var(--action); }
+.st3d-btn[aria-expanded="true"] { background: var(--panel-2); }
+.st3d-btn-short { display: none; }
+.st3d-list-head { margin: 6px 14px 4px; font-size: 13px; font-weight: 650; color: var(--ink-3); }
+@media (max-width: 720px) {
+  .st3d-btn { padding: 0 12px 0 10px; }
+  .st3d-btn svg { width: 18px; height: 18px; }
+  .st3d-btn-long { display: none; }
+  .st3d-btn-short { display: inline; }
+  .st3d-list-head { font-size: 12px; margin: 4px 12px 2px; }
+}
+/* The narrowest phones: just the cube, still named for screen readers. */
+@media (max-width: 359px) {
+  .st3d-btn { padding: 0 10px; }
+  .st3d-btn-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

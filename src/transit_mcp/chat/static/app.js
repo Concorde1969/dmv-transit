@@ -1855,6 +1855,7 @@ function setMenu(open) {
   menuList.hidden = !open;
   menuBtn.setAttribute("aria-expanded", String(open));
   if (!open) return;
+  setSt3d(false);
   track("menu_opened");
   for (const b of menuList.querySelectorAll("button[data-for]")) {
     const target = $(b.dataset.for);
@@ -1878,4 +1879,38 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !menuList.hidden) { setMenu(false); menuBtn.focus(); }
+});
+
+// ------------------------------------------------------------------ stations in 3D
+// Left of Menu: a list of the stations with 3D models. Picking one shows it under the
+// street (station3d.js, as Explore's station popups do), with "Look around inside". On a
+// phone the sheet folds to its bar first so the station isn't behind it.
+const st3dBtn = $("st3dBtn"), st3dList = $("st3dList");
+function setSt3d(open) {
+  st3dList.hidden = !open;
+  st3dBtn.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  setMenu(false);
+  track("stations3d_menu_opened");
+  // Under the button, kept on screen.
+  const r = st3dBtn.getBoundingClientRect(), w = st3dList.offsetWidth;
+  st3dList.style.top = `${Math.round(r.bottom + 6)}px`;
+  st3dList.style.right = "auto";
+  st3dList.style.left = `${Math.round(Math.max(10, Math.min(r.right - w, innerWidth - w - 10)))}px`;
+  st3dList.querySelector("button")?.focus();
+}
+st3dBtn.addEventListener("click", (e) => { e.stopPropagation(); setSt3d(st3dList.hidden); });
+st3dList.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-code]");
+  if (!b) return;
+  setSt3d(false);
+  track("station3d_opened", { detail: { code: b.dataset.code, from: "topbar" } });
+  if (isPhone()) setMin(true, { focus: false });
+  window.dmvStation3d?.open({ end: "explore", at: { code: b.dataset.code } });
+});
+document.addEventListener("click", (e) => {
+  if (!st3dList.hidden && !st3dList.contains(e.target) && !st3dBtn.contains(e.target)) setSt3d(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !st3dList.hidden) { setSt3d(false); st3dBtn.focus(); }
 });
