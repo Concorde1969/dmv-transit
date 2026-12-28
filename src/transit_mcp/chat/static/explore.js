@@ -6,6 +6,7 @@
 // stations, tappable for a station's popup and departure board. Opening Explore loads the
 // whole network and shows the agencies ticked in its list, Metrorail to start with.
 import * as ML from "/static/map/vendor/maplibre-gl.mjs";
+import { placePopup } from "/static/popups.js";
 import { track } from "/static/track.js";
 
 const maplibregl = ML.default || ML;
@@ -178,6 +179,9 @@ function openPopup(map, lngLat, html, onClose) {
   popup = new maplibregl.Popup({ offset: 10, maxWidth: "300px", closeButton: true })
     .setLngLat(lngLat).setDOMContent(box).addTo(map);
   if (onClose) popup.on("close", onClose);
+  // On a phone the Layers list folds away too, so the map has the room.
+  if (isPhone() && state.on) setLayers(false);
+  placePopup(map, popup, box);
   return box;
 }
 
@@ -332,12 +336,11 @@ function wireMap(map) {
     const live = (ids) => ids.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
     const lot = map.queryRenderedFeatures(box, { layers: live(["explore-parking"]) })[0];
     if (lot) return showParking(map, lot);
-    // On a phone the sheet folds to its bar (as in Explore), so the popup isn't behind it.
-    const room = () => { if (!state.on && isPhone()) window.dmvPanel?.minimize(); };
+    // (On a phone the popup docks over the sheet's bar: popups.js.)
     const stop = map.queryRenderedFeatures(box, { layers: live(stopLayers) })[0];
-    if (stop) { room(); return showStop(map, stop); }
+    if (stop) return showStop(map, stop);
     const routes = routesHere(map.queryRenderedFeatures(box, { layers: live(routeLayers) }));
-    if (routes.length) { room(); showRoute(map, routes, e.lngLat); }
+    if (routes.length) showRoute(map, routes, e.lngLat);
   });
   for (const id of ["explore-parking", ...stopLayers, ...routeLayers]) {
     map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });

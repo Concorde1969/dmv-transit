@@ -4,6 +4,7 @@
 // Each search becomes a trip card in the panel's thread, next to the assistant's answers.
 import * as ML from "/static/map/vendor/maplibre-gl.mjs";
 import { KIND, savedPoint, sortPlaces } from "/static/places.js";
+import { placePopup } from "/static/popups.js";
 import { ago, reportItem } from "/static/reports.js";
 import { announce, append, pin } from "/static/thread.js";
 import { track } from "/static/track.js";
@@ -1054,7 +1055,8 @@ function showSavedPopup(p, s) {
   savedPopup?.remove();
   savedPopup = new maplibregl.Popup({ offset: 18, closeButton: true, maxWidth: "260px" })
     .setLngLat([p.lon, p.lat]).setDOMContent(box).addTo(map);
-  box.querySelector("button")?.focus();
+  placePopup(map, savedPopup, box);
+  box.querySelector("button")?.focus({ preventScroll: true });
 }
 
 window.addEventListener("dmv:places", (e) => {

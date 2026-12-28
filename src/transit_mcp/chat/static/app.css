@@ -1321,3 +1321,21 @@ body.exploring .board-card { top: 140px; }
   .board-fine { font-size: 10.5px; margin-top: 4px; }
   .board-3d { font-size: 13px; min-height: 30px; margin-top: 2px; }
 }
+
+/* ---------- map popups (popups.js) ---------- */
+/* Taller than the room, the content scrolls (popups.js sets the height); the close
+   button stays put. */
+.pop-box { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@media (max-width: 720px) {
+  /* Docked at the foot of the screen, where the folded sheet's bar is, with no tail. */
+  .maplibregl-popup.docked { position: fixed; top: auto !important; transform: none !important;
+    left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-width: none !important; z-index: 4;
+    animation: pop-dock .18s ease-out; }
+  .maplibregl-popup.docked .maplibregl-popup-tip { display: none; }
+  .maplibregl-popup.docked .maplibregl-popup-content { width: 100%; padding: 12px 14px; }
+  .maplibregl-popup.docked .pop-box { padding-right: 4px; }
+  body.popup-docked .peek, body.popup-docked .maplibregl-ctrl-bottom-right { visibility: hidden; }
+}
+@keyframes pop-dock { from { opacity: 0; translate: 0 12px; } }
+@media (prefers-reduced-motion: reduce) { .maplibregl-popup.docked { animation: none; } }

@@ -4,6 +4,7 @@
 // Explore, or by the assistant (chat.js, the "show_board" event). While it's open it
 // counts down every 10 s and asks for fresh times every 30 s.
 
+import { keepClear } from "/static/popups.js";
 import { track } from "/static/track.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -111,11 +112,16 @@ function openBoard({ station, name, lat, lon, from = "explore", opener = null })
   // Asked for in the chat or search: bring the station into view, once the phone sheet
   // has finished changing height (app.css: .28 s). The map's padding follows the sheet,
   // and setting it stops a camera move in progress.
-  if (from !== "explore" && lat != null && lon != null) {
+  // Opened from the station's popup it is in view already: keep it from under the board.
+  if (lat != null && lon != null) {
     setTimeout(() => {
       if (open !== mine) return;
       const inView = map.getBounds().contains([lon, lat]) && map.getZoom() >= 13;
-      if (!inView) map.easeTo({ center: [lon, lat], zoom: 15, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1200 });
+      if (from === "explore" || inView) keepClear(map, [lon, lat], card);
+      else {
+        map.easeTo({ center: [lon, lat], zoom: 15, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1200 });
+        map.once("moveend", () => { if (open === mine) keepClear(map, [lon, lat], card); });
+      }
     }, 400);
   }
   if (from === "explore") card.querySelector(".board-close").focus({ preventScroll: true });
