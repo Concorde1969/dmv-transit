@@ -44,6 +44,7 @@ from transit_mcp.geocode import (
 from transit_mcp.ingest.gtfs.clusters import haversine_m
 from transit_mcp.ingest.http import HttpClient
 from transit_mcp.ingest.transitland import _secret, atlas_file_for, feed_record
+from transit_mcp.planning import board as boards
 from transit_mcp.planning import parking
 from transit_mcp.planning.access import (
     MODES,
@@ -217,11 +218,28 @@ class TripService:
         self.walks = WalkRouter.from_settings(settings, http=self.http)
         self.walk_limiter = RateLimiter(30, 600)
         self.modes_limiter = RateLimiter(settings.trip_rate_per_minute, settings.trip_rate_per_day)
+        # Departure boards: the page refreshes an open board every 30 s.
+        self.board_limiter = RateLimiter(20, 1500)
+        self._boards: dict[str, tuple[float, dict]] = {}
         self.bikeshare = Bikeshare.from_settings(settings)
         self._lots: tuple[float, list[dict]] = (0.0, [])
 
     def close(self) -> None:
         self.http.close()
+
+    def board(self, station_id: str) -> dict | None:
+        """A Metrorail station's departure board, shared by everyone for 20 s."""
+        hit = self._boards.get(station_id)
+        if hit and time.monotonic() - hit[0] < 20:
+            return hit[1]
+        with Database(self.settings.db_path) as db:
+            found = boards.board(db, station_id, realtime=self.realtime,
+                                 agencies=self.agencies, tz=self.settings.timezone)
+        if found is not None:
+            if len(self._boards) > 300:
+                self._boards.clear()
+            self._boards[station_id] = (time.monotonic(), found)
+        return found
 
     def lots(self, db: Database) -> list[dict]:
         """Metro's and the curated park & ride lots (kept for an hour)."""
@@ -549,3 +567,17 @@ def trip_live(request: Request, body: LiveBody) -> JSONResponse:
                         "expected": midnight + hit["dep_s"] if hit["dep_s"] is not None
                         else None})
     return JSONResponse({"rides": out, "live_available": svc.realtime.available()})
+
+
+@router.get("/api/board")
+def station_board(request: Request, station: str = "") -> JSONResponse:
+    """A Metrorail station's next trains, per platform (planning/board.py)."""
+    svc = _service(request)
+    if svc.board_limiter.check(_ip(request)):
+        return JSONResponse({"message": "That's a lot of look-ups. Please wait a minute."},
+                            status_code=429)
+    station = station.strip()[:40]
+    found = svc.board(station) if station.startswith("STN_") else None
+    if found is None:
+        return JSONResponse({"message": "That isn't a Metrorail station."}, status_code=404)
+    return JSONResponse(found, headers={"Cache-Control": "no-store"})

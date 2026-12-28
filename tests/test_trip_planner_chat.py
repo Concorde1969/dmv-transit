@@ -80,7 +80,8 @@ def call(t, tool, **args):
 def test_every_tool_asks_signed_out_riders_to_sign_in(tools):
     tools.user = None
     for spec in trip_tools.TOOLS:
-        if spec["name"] in ("show_trip", "track_flight", "get_to_flight"):   # open to all
+        if spec["name"] in ("show_trip", "track_flight", "get_to_flight",
+                            "show_departure_board"):   # open to all
             continue
         args = {k: "x" for k in spec["input_schema"].get("required", [])}
         if spec["name"] in ("remove_saved_place",):
@@ -90,6 +91,33 @@ def test_every_tool_asks_signed_out_riders_to_sign_in(tools):
         result, is_error, changed = call(tools, spec["name"], **args)
         assert result["error"] == "sign_in_required", spec["name"]
         assert is_error and not changed
+
+
+def test_departure_board_goes_on_screen_for_anyone(tools, tmp_path):
+    from transit_mcp.db.database import Database, init_db
+
+    init_db(tools.settings.db_path)
+    with Database(tools.settings.db_path) as db:
+        db.conn.executemany(
+            "INSERT INTO gtfs_stops (feed_id, stop_id, name, lat, lon, location_type) "
+            "VALUES ('wmata', ?, ?, 38.88, -76.97, 1)",
+            [("STN_D08", "Stadium-Armory"), ("STN_A02", "Farragut North"),
+             ("STN_C03", "Farragut West")])
+        db.commit()
+    boards = []
+    tools._trips = lambda: SimpleNamespace(board=lambda sid: boards.append(sid) or {
+        "id": sid, "name": "Stadium-Armory", "lat": 38.88, "lon": -76.97, "now": 0,
+        "platforms": [], "source": "WMATA's GTFS timetable and live train feed"})
+    tools.user = None
+    result, is_error, _ = call(tools, "show_departure_board", station="stadium armory station")
+    assert not is_error and result["station"] == "Stadium-Armory" and boards == ["STN_D08"]
+    assert tools.events == [{"type": "show_board", "station": "STN_D08",
+                             "name": "Stadium-Armory", "lat": 38.88, "lon": -76.97}]
+    result, is_error, _ = call(tools, "show_departure_board", station="Farragut")
+    assert is_error and result["error"] == "which_station"
+    assert sorted(result["stations"]) == ["Farragut North", "Farragut West"]
+    result, is_error, _ = call(tools, "show_departure_board", station="Narnia")
+    assert is_error and result["error"] == "station_not_found" and len(tools.events) == 1
 
 
 def test_find_places_near_a_saved_place(tools):

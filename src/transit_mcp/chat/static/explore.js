@@ -185,6 +185,8 @@ async function showStop(map, f) {
   track("explore_stop", { detail: { agency: p.a } });
   // Metro stations with a 3D model (station3d.js) can be opened from here.
   const code3d = p.a === "wmata" ? window.dmvStation3d?.codeFor?.(p.id) : null;
+  // Every Metrorail station has a departure board (board.js).
+  const board = p.a === "wmata" && /^STN_/.test(p.id);
   const box = openPopup(map, [lon, lat], `<strong>${esc(p.name)}</strong>
     <small><span class="xp-swatch" style="background:${esc(p.c)}"></span>${esc(agency?.name || p.a)}</small>
     <div class="xp-routes" aria-live="polite">Loading routes…</div>
@@ -192,6 +194,7 @@ async function showStop(map, f) {
       <button class="btn small primary" type="button" data-act="to">Go here</button>
       <button class="btn small quiet" type="button" data-act="from">Start here</button>
     </div>
+    ${board ? `<button class="btn small quiet xp-board" type="button" data-act="board">Departure board</button>` : ""}
     ${code3d ? `<button class="btn small quiet xp-3d" type="button" data-act="3d">See this station in 3D</button>` : ""}
     <button class="link-btn" type="button" data-act="ask">Ask about this stop</button>`);
   const point = { lat, lon, label: p.name, source: "explore" };
@@ -200,7 +203,8 @@ async function showStop(map, f) {
     if (!act) return;
     popup?.remove();
     track("explore_go", { detail: { act } });
-    if (act === "3d") window.dmvStation3d?.open({ end: "explore", at: { code: code3d } });
+    if (act === "board") window.dmvBoard?.open({ station: p.id, name: p.name, lat, lon, from: "explore" });
+    else if (act === "3d") window.dmvStation3d?.open({ end: "explore", at: { code: code3d } });
     else if (act === "to") window.dmvTrip?.goTo(point);
     else if (act === "from") window.dmvTrip?.startFrom(point);
     else window.dmvChat?.ask(`Tell me about the ${agency?.name || ""} stop "${p.name}": which routes stop there, when they run, and how to pay.`);

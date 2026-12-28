@@ -112,6 +112,7 @@ const LOOKING = {
   get_service_alerts: "Checking service alerts…", get_rider_reports: "Checking rider reports…",
   get_elevator_escalator_status: "Checking elevators and escalators…",
   get_station_info: "Looking up the station…",
+  show_departure_board: "Checking the departure board…",
   get_platform_guide: "Finding the best car to ride in…",
   get_fare: "Looking up fares…", how_to_pay: "Looking up fares…",
   estimate_trip_cost: "Adding up the cost…",
@@ -174,6 +175,11 @@ async function send(text) {
           window.dmvTrip?.show(evt);
           bubble = addMessage("assistant", { more: true }); answer = "";
           append(thinking);
+        } else if (evt.type === "show_board") {
+          // A station's departure board, on the map; on a phone the sheet steps down so
+          // it shows above it.
+          window.dmvPanel?.lower();
+          window.dmvBoard?.open({ station: evt.station, name: evt.name, lat: evt.lat, lon: evt.lon, from: "chat" });
         } else if (evt.type === "flight") {
           // A flight card (track_flight / get_to_flight), with the answer after it.
           if (!answer.trim()) bubble.closest(".msg").remove();
