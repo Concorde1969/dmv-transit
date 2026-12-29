@@ -55,7 +55,7 @@ const vreItems = data.vre_stations.map((s) => ({
 }));
 const busItems = data.bus_routes.filter((r) => r.riders > 0).map((r) => ({
   name: `${r.operator} ${r.route}`, detail: r.route_name, operator: r.operator, riders: r.riders, path: line(r.path),
-  facts: [[num(r.riders), r.operator === "DASH" ? "riders on an average day" : "riders on an average weekday"]],
+  facts: [[num(r.riders), r.operator === "DASH" ? "riders on an average day" : r.operator === "MTA" ? "riders on an average weekday (estimate)" : "riders on an average weekday"]],
 }));
 const cabiItems = data.cabi_docks.map((d) => ({
   name: d.station, detail: "Capital Bikeshare", riders: d.avg_daily_trip_ends, at: [d.lng, d.lat],
@@ -64,7 +64,7 @@ const cabiItems = data.cabi_docks.map((d) => ({
 const KINDS = {
   metro: { items: metroItems, unit: "Entries on an average weekday" },
   vre: { items: vreItems, unit: "Boardings on an average weekday" },
-  bus: { items: busItems, unit: "Riders on an average weekday (DASH: average day)" },
+  bus: { items: busItems, unit: "Riders on an average weekday (DASH: average day; MTA: estimates)" },
   cabi: { items: cabiItems, unit: "Trips a day that started or ended at the dock" },
 };
 for (const k of Object.values(KINDS)) {
@@ -192,7 +192,7 @@ function card(item) {
 function corridor(items) {   // several routes on one street
   const first = items.slice(0, 7);
   return el("div", { className: "pop" }, el("h3", { textContent: `${items.length} bus routes here` }),
-    el("p", { textContent: "Average weekday riders, whole route" }),
+    el("p", { textContent: `Average weekday riders, whole route${items.some((i) => i.operator === "MTA") ? " (MTA: estimates)" : ""}` }),
     el("ul", {}, ...first.map((i) => el("li", {}, i.name, el("b", { textContent: num(i.riders) })))),
     items.length > first.length ? el("p", { textContent: `and ${items.length - first.length} more` }) : null);
 }

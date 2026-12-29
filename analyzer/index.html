@@ -48,7 +48,7 @@
         <li><label><input type="checkbox" data-layer="bus" checked /><span class="dash"></span>Bus routes</label>
           <select id="operator" aria-label="Bus operator">
             <option value="">All operators</option>
-            <option>Metrobus</option><option>Ride On</option><option>Loudoun</option><option>ART</option><option>DASH</option>
+            <option>Metrobus</option><option value="MTA">MTA (Baltimore)</option><option>Ride On</option><option>Loudoun</option><option>ART</option><option>DASH</option>
           </select></li>
         <li><label><input type="checkbox" data-layer="cabi" /><span class="dot cabi"></span>Bikeshare docks</label></li>
       </ul>
@@ -93,7 +93,8 @@
         <li>Ride On, ART and Loudoun County Transit are average weekday riders from each agency. DASH publishes monthly totals, so its routes show the August total divided by 31 days.</li>
         <li>Bikeshare counts are trips that started or ended at each dock, from Capital Bikeshare's trip data. Trips that ended away from a dock are counted only where they started.</li>
         <li>Change from August 2024 uses the Federal Transit Administration's National Transit Database. Virginia Breeze riders come from Virginia's Department of Rail and Public Transportation.</li>
-        <li>MTA Maryland, MARC, Fairfax Connector, CUE, OmniRide, GoPGC, VanGO, RTA and Anne Arundel County have system totals only, so they aren't drawn on the map.</li>
+        <li>MTA local bus routes are estimates. MTA has published riders by route only through June 2025, so each route gets its June share of MTA's bus total for August. Tested on 2023 and 2024, this missed the typical route by 2.5% to 3.7%. Routes 38 and 92, which mostly run in the school year, are left out.</li>
+        <li>Fairfax Connector, MARC, Baltimore's Light Rail and Metro Subway, MTA commuter buses, CUE, OmniRide, GoPGC, VanGO, RTA and Anne Arundel County have system totals only, so they aren't drawn on the map.</li>
         <li>Branch Av, Suitland and Naylor Rd recorded about 200 entries a weekday, with no data on some days. That pattern fits a closure of that part of the Green Line.</li>
         <li>Route paths come from each agency's GTFS schedule feed. Loudoun routes 484 and 007 aren't drawn.</li>
       </ul>
