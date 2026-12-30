@@ -84,6 +84,9 @@ services:
       - ./coco:/srv/coco:ro
       # Ridership map at /dmvtransit-analyzer/ (static files; see deploy/Caddyfile)
       - ./analyzer:/srv/analyzer:ro
+      # Long-distance travel map at /long-distance-analyzer/, and its basemap ./map/us.pmtiles
+      - ./national_analyzer:/srv/national:ro
+      - ./map:/srv/map:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

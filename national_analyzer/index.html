@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js); serve.py leaves it out of the local preview -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-BXZC03P0DK"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  // A shared link holds the route's stops and name after the #: never send that part.
+  gtag('config', 'G-BXZC03P0DK', { page_location: location.origin + location.pathname });
+</script>
+<!-- end Google tag -->
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Long-Distance Analyzer - how people travel between cities, and who would ride a new bus route</title>
+<meta name="description" content="A map of long-distance travel in the lower 48 states: riders at every Amtrak station and on every Amtrak and intercity bus route, air travel between cities, and car trips. Draw a bus route and set a fare to estimate who would ride it. Independent and unofficial." />
+<meta name="theme-color" content="#064F30" />
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
+<link rel="icon" href="/static/brand/icon-32.png" type="image/png" sizes="32x32" />
+<link rel="stylesheet" href="/static/map/vendor/maplibre-gl.css" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<div id="map" role="region" aria-label="Map of long-distance travel in the lower 48 states"></div>
+
+<main id="panel" aria-labelledby="title">
+  <header>
+    <a class="home" href="https://dmvtransit.com/"><img src="/static/brand/icon-192.png" alt="DMV Transit home" width="44" height="44" /></a>
+    <div>
+      <h1 id="title">Long-Distance Analyzer</h1>
+      <p class="sub" id="sub">How people travel between cities</p>
+    </div>
+    <button type="button" id="sheet" aria-expanded="true" aria-controls="content">Hide</button>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="What to look at">
+    <button type="button" role="tab" id="tab-ridership" aria-controls="view-ridership" aria-selected="true">Travel today</button>
+    <button type="button" role="tab" id="tab-routes" aria-controls="view-routes" aria-selected="false" tabindex="-1">Try a new route</button>
+  </div>
+
+  <div id="content">
+    <div id="view-ridership" role="tabpanel" aria-labelledby="tab-ridership">
+    <section aria-labelledby="h-layers">
+      <h2 id="h-layers">On the map</h2>
+      <ul class="layers">
+        <li><label><input type="checkbox" data-layer="station" checked /><span class="dot train"></span>Amtrak stations</label></li>
+        <li><label><input type="checkbox" data-layer="rail" checked /><span class="dash" style="background:var(--train)"></span>Amtrak routes</label></li>
+        <li><label><input type="checkbox" data-layer="bus" checked /><span class="dash"></span>Bus routes</label>
+          <select id="operator" aria-label="Bus company"><option value="">All companies</option></select></li>
+        <li><label><input type="checkbox" data-layer="stop" checked /><span class="dot stop"></span>Bus stops <small>(estimates)</small></label></li>
+        <li><label><input type="checkbox" data-layer="air" /><span class="dash air"></span>Air travel between cities</label></li>
+        <li><label><input type="checkbox" data-layer="car" /><span class="dash car"></span>Car trips between cities <small>(estimates)</small></label></li>
+      </ul>
+      <div class="swatches"><span><i class="dash count"></i>Bus, published count</span><span><i class="dash"></i>Bus, estimate</span></div>
+      <div class="key" id="key" role="img" aria-label="Circle sizes for 100,000, 1 million and 5 million riders a year"></div>
+      <p class="note">Circles and lines grow with riders a year. Air and car curves join the cities where trips start and end. They are not flight paths or roads.</p>
+    </section>
+
+    <section aria-labelledby="h-totals">
+      <h2 id="h-totals">A year of travel</h2>
+      <dl class="totals" id="totals"></dl>
+    </section>
+
+    <section aria-labelledby="h-top">
+      <div class="row"><h2 id="h-top">Busiest</h2>
+        <select id="topKind" aria-label="What to rank">
+          <option value="station">Amtrak stations</option>
+          <option value="rail">Amtrak routes</option>
+          <option value="bus">Bus routes</option>
+          <option value="stop">Bus stops</option>
+          <option value="air">City pairs by air</option>
+          <option value="car">City pairs by car</option>
+        </select></div>
+      <p class="note" id="topUnit"></p>
+      <ol class="top" id="top"></ol>
+      <button type="button" class="link" id="more"></button>
+    </section>
+
+    <section aria-labelledby="h-cost">
+      <h2 id="h-cost">What a trip costs</h2>
+      <p class="note">One way, today</p>
+      <table><thead><tr><th scope="col">Road miles</th><th scope="col">Bus</th><th scope="col">Train</th><th scope="col">Air</th></tr></thead><tbody id="cost"></tbody></table>
+      <p class="note" id="costNote"></p>
+    </section>
+
+    <section aria-labelledby="h-yoy">
+      <h2 id="h-yoy">Amtrak over time</h2>
+      <p class="note">Trips a year, fiscal 2007 to 2025</p>
+      <div class="years" id="years" role="img"></div>
+      <div class="ends"><span>2007</span><span>2025</span></div>
+      <p class="note" style="margin-top:12px">Change from 2019 to 2025 in the 14 busiest states</p>
+      <ul class="yoy" id="yoy"></ul>
+    </section>
+
+    <section aria-labelledby="h-state">
+      <h2 id="h-state">Bus routes with published riders</h2>
+      <p class="note">State-supported routes. Private bus companies don't publish theirs.</p>
+      <div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Riders a year</th><th scope="col">Per bus trip</th></tr></thead>
+        <tbody id="state"></tbody></table></div>
+    </section>
+
+    <details>
+      <summary>About the numbers</summary>
+      <ul id="about"></ul>
+    </details>
+    </div>
+
+    <div id="view-routes" role="tabpanel" aria-labelledby="tab-routes" hidden>
+      <div class="acts"><button type="button" id="undo">Undo stop</button><button type="button" id="clear">New route</button><button type="button" id="run" class="go">Estimate riders</button></div>
+      <div id="status" aria-live="polite" hidden><span id="statusText"></span><div class="bar"><i id="statusBar"></i></div></div>
+      <section id="result" aria-label="Estimate" hidden></section>
+
+      <section aria-labelledby="h-route">
+        <h2 id="h-route">Your route</h2>
+        <p class="note" id="hint">Tap or click the map to place stops. Each one snaps to the nearest bus stop or town.</p>
+        <label class="field">Name<input id="rname" maxlength="80" autocomplete="off" /></label>
+        <label class="field">Kind of service
+          <select id="kind"><option value="coach">Intercity coach, typical speed today</option><option value="express">Express coach, fastest quarter today</option></select></label>
+        <div class="two">
+          <label class="field">Buses a day, each way<input id="perday" type="number" min="1" max="24" inputmode="numeric" /></label>
+          <label class="field">Days a week<input id="days" type="number" min="1" max="7" inputmode="numeric" /></label>
+        </div>
+        <label class="field" for="fare">Fare, end to end <output id="fareOut" for="fare"></output></label>
+        <input id="fare" type="range" min="0.5" max="3" step="0.05" aria-describedby="fareNote" />
+        <p class="note" id="fareNote">Shorter trips are priced in step. Other bus companies keep today's fares.</p>
+        <p class="note" id="stopCount"></p>
+        <ol class="stops" id="stops"></ol>
+        <button type="button" class="link" id="share">Copy a link to this route</button>
+      </section>
+
+      <section aria-labelledby="h-show">
+        <div class="row"><h2 id="h-show">Circles show</h2>
+          <select id="zones" aria-label="What the circles show"><option value="riders">This route's riders</option><option value="bus">Bus trips today</option><option value="gap">Unmet bus demand</option><option value="rail">Train trips today</option><option value="air">Air trips today</option><option value="car">Car trips today</option><option value="">Nothing</option></select></div>
+        <p class="note" id="zoneNote"></p>
+      </section>
+
+      <section aria-labelledby="h-opp">
+        <div class="row"><h2 id="h-opp">Promising routes</h2>
+          <select id="rank" aria-label="Rank routes by"><option value="net">On board, new to buses</option><option value="air">Riders who would fly</option><option value="rev">Fares per bus-mile</option><option value="riders">Total riders</option></select></div>
+        <p class="note" id="oppUnit"></p>
+        <ol class="top" id="opps"></ol>
+        <button type="button" class="link" id="moreOpps"></button>
+      </section>
+
+      <section aria-labelledby="h-flows">
+        <h2 id="h-flows">Busy pairs without a direct bus</h2>
+        <p class="note">Trips a year by every mode, 100 to 600 miles apart, where the best bus trip needs a change or there is none</p>
+        <table><thead><tr><th scope="col">Between</th><th scope="col">All trips</th><th scope="col">By bus</th></tr></thead><tbody id="flows"></tbody></table>
+      </section>
+
+      <details>
+        <summary>How far to trust this</summary>
+        <ul id="trust"></ul>
+      </details>
+    </div>
+
+    <footer>An independent, unofficial map. Not affiliated with Amtrak, any bus company or any agency.
+      <a href="https://dmvtransit.com/">Plan a trip</a> · <a href="https://dmvtransit.com/privacy">Privacy</a></footer>
+  </div>
+</main>
+
+<script src="/static/map/vendor/pmtiles.js"></script>
+<script src="/static/map/vendor/basemaps.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

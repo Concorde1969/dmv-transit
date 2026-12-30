@@ -1,0 +1,3 @@
+# The site root ignores every data/ folder; this one holds the map's built data files
+# (ridership_analysis/national/scripts/h_export.py writes them).
+!data/

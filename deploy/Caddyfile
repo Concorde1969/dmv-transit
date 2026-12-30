@@ -67,6 +67,30 @@ www.{$SITE_DOMAIN} {
 		}
 	}
 
+	# Long-Distance Analyzer, travel between cities across the lower 48 and the bus route model:
+	# a static page from ./national_analyzer (mounted at /srv/national). The model runs in the
+	# visitor's browser. Its trip tables (*.bin.gz) are unpacked by the page itself, so they are
+	# sent as plain files. Its basemap, ./map/us.pmtiles, is uploaded to the server by hand
+	# (national_analyzer/README.md; it is not in git).
+	redir /long-distance-analyzer /long-distance-analyzer/ 308
+	handle_path /long-distance-analyzer/* {
+		root * /srv/national
+		header Cache-Control "no-cache"
+		@files path / /index.html /app.js /app.css /planner.js /model.js /worker.js /data/map.json /data/model.json /data/pairs.bin.gz /data/reach.bin.gz /data/ratio.bin.gz
+		handle @files {
+			file_server
+		}
+		handle {
+			error 404
+		}
+	}
+	handle /tiles/us.pmtiles {
+		root * /srv/map
+		rewrite * /us.pmtiles
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
 	# The MCP server for other LLMs (it checks API keys itself).
 	reverse_proxy /mcp mcp:8766 {
 		lb_try_duration 20s
