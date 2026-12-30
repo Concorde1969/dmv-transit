@@ -45,6 +45,10 @@ class Orbit {
     const s = Math.sin(this.phi), t = this.target;
     this.camera.position.set(t.x + this.r * s * Math.sin(this.theta), t.y + this.r * Math.cos(this.phi), t.z + this.r * s * Math.cos(this.theta));
     this.camera.lookAt(t);
+    // Further out, start drawing further away: it keeps thin things (edge lights, colour bands)
+    // clear of what they sit on, which flickers otherwise.
+    const near = Math.max(0.2, Math.min(6, this.r * 0.03));
+    if (Math.abs(near / this.camera.near - 1) > 0.05) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
   }
   rotate(dx, dy) { this.theta -= dx * 0.006; this.phi -= dy * 0.006; this.apply(); }
