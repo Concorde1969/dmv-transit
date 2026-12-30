@@ -351,7 +351,6 @@ async function open({ end, at, car, carText, next }) {
   if (routes.stepFree) scene.add(routeMesh(THREE, routes.stepFree, STEP_FREE));
   if (routes.main) scene.add(routeMesh(THREE, routes.main, ROUTE));
   const { box, labels } = labelEls(S, focus, routes);
-  map.getContainer().appendChild(box);
   const c = card(S, end, focus, carText, routes);
   map.getContainer().appendChild(c);
   dispatchEvent(new CustomEvent("dmvstation3d", { detail: { open: true } }));   // Explore folds out of its way
@@ -370,6 +369,11 @@ async function open({ end, at, car, carText, next }) {
     } finally { btn.disabled = false; }
   });
 
+  // The card is up already (its inside view needs no map); the model waits for the map itself,
+  // which on a slow connection can still be loading.
+  if (!map.getLayer("others-line")) await new Promise((res) => map.once("load", res));
+  if (guide !== mine) return;               // closed or replaced meanwhile
+  map.getContainer().appendChild(box);
   window.dmv3d?.on || window.dmv3d?.set(true);
   if (map.getLayer("buildings-3d")) {
     guide.buildings = map.getPaintProperty("buildings-3d", "fill-extrusion-opacity") ?? 0.92;
