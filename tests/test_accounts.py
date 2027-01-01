@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from transit_mcp.accounts import AccountStore, PlaceError, PlaceInput, normalize_email
+from transit_mcp.accounts import AccountStore, PlaceError, PlaceInput, TripInput, normalize_email
 from transit_mcp.mailer import code_email
 
 
@@ -378,3 +378,51 @@ def test_sign_in_stays_hidden_until_mail_works(isolated_settings, monkeypatch, t
         assert c.get("/api/account").json() == {"signed_in": False, "enabled": False}
         r = c.post("/api/account/code", json={"email": "v@example.com"}, headers=SITE)
         assert r.status_code == 503
+
+
+# -- saved trips -----------------------------------------------------------------------
+MALL = {"lat": 38.8893, "lon": -77.0502, "label": "Lincoln Memorial"}
+UNION = {"lat": 38.8973, "lon": -77.0063, "label": "Union Station"}
+CRYSTAL = {"lat": 38.8529, "lon": -77.0434, "label": "Crystal City", "address": "Crystal City, VA"}
+
+
+def test_saved_trips_keep_the_route_not_the_times(store):
+    a, _, _ = store.sign_in("a@example.com")
+    b, _, _ = store.sign_in("b@example.com")
+    t = store.add_trip(a["id"], TripInput("  Sightseeing   day ", None,
+                                          [{**MALL, "stay_min": 45}, {**UNION, "stay_min": 9999}],
+                                          CRYSTAL))
+    assert t["name"] == "Sightseeing day" and t["from"] is None
+    assert [s["stay_min"] for s in t["stops"]] == [45, 720]      # held to 12 hours
+    assert t["to"]["address"] == "Crystal City, VA"
+    assert store.trips(b["id"]) == [] and not store.delete_trip(b["id"], t["id"])
+    assert store.rename_trip(b["id"], t["id"], "Mine") is None
+    assert store.rename_trip(a["id"], t["id"], "Saturday")["name"] == "Saturday"
+    with pytest.raises(PlaceError):
+        store.add_trip(a["id"], TripInput(" ", None, [], CRYSTAL))
+    with pytest.raises(PlaceError, match="up to 3 stops"):
+        store.add_trip(a["id"], TripInput("Long", None, [MALL] * 4, CRYSTAL))
+    store.delete_user(a["id"])
+    assert store.trips(a["id"]) == []
+
+
+def test_saving_opening_and_deleting_trips(client):
+    trip = {"name": "Museums then home", "from": UNION,
+            "stops": [{**MALL, "stay_min": 90}], "to": CRYSTAL}
+    assert client.post("/api/account/trips", json=trip, headers=SITE).status_code == 401
+    _sign_in(client)
+    r = client.post("/api/account/trips", json=trip, headers=SITE)
+    assert r.status_code == 201, r.text
+    saved = r.json()["trip"]
+    assert saved["stops"][0]["stay_min"] == 90 and saved["from"]["label"] == "Union Station"
+    assert client.get("/api/account").json()["trips"][0]["id"] == saved["id"]
+    r = client.put(f"/api/account/trips/{saved['id']}", json={"name": "Saturday"}, headers=SITE)
+    assert r.json()["trip"]["name"] == "Saturday"
+    far = client.post("/api/account/trips", json={**trip, "to": {"lat": 40.71, "lon": -74.0}},
+                      headers=SITE)
+    assert far.status_code == 422 and "outside" in far.json()["message"]
+    too_many = client.post("/api/account/trips", json={**trip, "stops": [MALL] * 4}, headers=SITE)
+    assert too_many.status_code == 422
+    assert client.post("/api/account/trips", json=trip,
+                       headers={"Origin": "https://evil.example"}).status_code == 401
+    assert client.delete(f"/api/account/trips/{saved['id']}", headers=SITE).json()["trips"] == []

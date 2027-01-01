@@ -533,14 +533,23 @@ function drawPlan(fit = true) {
       if (leg.geometry?.length > 1) others.push(lineOf(leg.geometry, { color: leg.color }));
     }
   });
+  // A trip with stops: the chosen way for each other leg, faded like the other options.
+  state.chain?.legs.forEach((L, i) => {
+    const o = chosenOf(L);
+    if (i === state.chain.active || !o) return;
+    for (const leg of rides(o)) if (leg.geometry?.length > 1) others.push(lineOf(leg.geometry, { color: leg.color }));
+  });
   map.getSource("others").setData({ type: "FeatureCollection", features: others });
+  drawChainPins();
   const sel = opts[state.selected];
   const { feats, stops } = sel ? optionFeatures(sel) : { feats: [], stops: [] };
   map.getSource("trip").setData({ type: "FeatureCollection", features: feats });
   map.getSource("stops").setData({ type: "FeatureCollection", features: stops });
   drawStepPins(sel, feats);
 
-  const o = state.plan.origin, d = state.plan.destination;
+  // A trip with stops: its start and destination (the stops have numbered pins).
+  const ends = state.chain?.points;
+  const o = ends ? ends[0] : state.plan.origin, d = ends ? ends[ends.length - 1] : state.plan.destination;
   if (!youMarker) {
     const el = document.createElement("div"); el.className = "you-dot";
     youMarker = new maplibregl.Marker({ element: el });
@@ -552,8 +561,9 @@ function drawPlan(fit = true) {
   youMarker.setLngLat(pt(o)).addTo(map);
   destMarker.setLngLat(pt(d)).addTo(map);
 
-  const b = new maplibregl.LngLatBounds(pt(o), pt(o));
-  b.extend(pt(d));
+  const legEnds = [state.plan.origin, state.plan.destination].filter(Boolean);
+  const b = new maplibregl.LngLatBounds(pt(legEnds[0] || o), pt(legEnds[0] || o));
+  b.extend(pt(legEnds[1] || d));
   for (const f of feats) for (const c of f.geometry.coordinates) b.extend(c);
   if (fit) map.fitBounds(b, { duration: reduceMotion ? 0 : 900, maxZoom: 16 });
 }
@@ -775,7 +785,7 @@ function showSuggestions(field, items, credit = "") {
 
 function hideSuggestions() {
   suggest.hidden = true; suggestItems = [];
-  fromInput.setAttribute("aria-expanded", "false"); toInput.setAttribute("aria-expanded", "false");
+  for (const f of [fromInput, toInput, ...stopInputs()]) f.setAttribute("aria-expanded", "false");
 }
 
 // Saved places as suggestions: all of them before typing, the matching ones after.
@@ -791,6 +801,8 @@ function onType(field) {
   clearTimeout(searchTimer);
   const q = field.value.trim();
   if (field === fromInput) state.from = q.toLowerCase() === "my location" ? null : state.from;
+  const stop = stopOf(field);
+  if (stop) { stop.text = field.value; if (stop.place && stop.place.label !== field.value) stop.place = null; }
   if (q.length < 3 || q.toLowerCase() === "my location") {   // nothing typed yet
     const mine = savedSuggestions();
     showSuggestions(field, field === fromInput ? [{ label: "My location", me: true }, ...mine] : mine);
@@ -820,6 +832,7 @@ async function pick(i) {
   if (it.saved) {
     placesSession = null;
     track("saved_place_used", { detail: { field: field === fromInput ? "from" : "to", kind: it.saved.kind, from: "suggestion" } });
+    if (stopOf(field)) return setStop(field, savedPoint(it.saved));
     return field === fromInput ? startFrom(savedPoint(it.saved)) : goTo(savedPoint(it.saved));
   }
   if (!it.me && it.place_id && it.lat == null) {
@@ -835,6 +848,11 @@ async function pick(i) {
     }
   }
   placesSession = null;
+  if (stopOf(field)) {
+    if (it.me) return;
+    track("suggestion_picked", { detail: { field: "stop", kind: it.kind || "" } });
+    return setStop(field, { lat: it.lat, lon: it.lon, label: it.label, source: "suggestion", kind: it.kind, address: it.full_label });
+  }
   if (field === fromInput) {
     if (it.me) { state.from = null; fromInput.value = "My location"; }
     else { state.from = { lat: it.lat, lon: it.lon, label: it.label, source: "suggestion", kind: it.kind, address: it.full_label }; fromInput.value = it.label; }
@@ -849,6 +867,16 @@ async function pick(i) {
   }
 }
 
+// A stop along the way was chosen: plan (or plan again) once there's a destination.
+function setStop(field, place) {
+  const stop = stopOf(field);
+  stop.place = place; stop.text = place.label;
+  field.value = place.label;
+  field.blur();
+  if (state.to) planTrip();
+  else toInput.focus();
+}
+
 function onKey(e) {
   if (suggest.hidden || !suggestItems.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -861,16 +889,18 @@ function onKey(e) {
   } else if (e.key === "Escape") { hideSuggestions(); }
 }
 
-for (const f of [fromInput, toInput]) {
+// The start, the destination and each stop along the way search places the same way.
+function wireField(f) {
   f.addEventListener("input", () => onType(f));
   f.addEventListener("focus", () => {
     if (f === fromInput && f.value === "My location") f.select();
-    const chosen = f === fromInput ? state.from : state.to;
+    const chosen = f === fromInput ? state.from : f === toInput ? state.to : stopOf(f)?.place;
     if (!chosen || chosen.label !== f.value) onType(f);   // don't re-search a chosen place
   });
   f.addEventListener("keydown", onKey);
   f.addEventListener("blur", () => setTimeout(hideSuggestions, 120));
 }
+[fromInput, toInput].forEach(wireField);
 
 // ------------------------------------------------------------------ full-screen typing
 // Searching or chatting on a phone: the panel takes the whole screen above the keyboard.
@@ -879,7 +909,7 @@ for (const f of [fromInput, toInput]) {
 //  - tapped into a search field or the chat box: full-screen when the tap is over (its
 //    click), so the layout doesn't move under the finger; tabbed in: right away;
 //  - the cursor left them (and isn't on a button beside them): back to the tall panel.
-const TYPING = "#fromInput, #toInput, #chatInput";
+const TYPING = "#fromInput, #toInput, .stop-input, #chatInput";
 let tapping = null, settle = null;
 function setFullscreen(on) {
   if (!isPhone() || document.body.classList.contains("fullscreen") === on) return;
@@ -928,6 +958,7 @@ $("swapBtn").addEventListener("click", () => {
   state.from = to; fromInput.value = to.label;
   state.to = from || (state.me ? { ...state.me, label: "My location" } : null);
   toInput.value = from ? from.label : (state.me ? "My location" : "");
+  state.stops.reverse(); renderStops();
   track("swap_places");
   if (state.to) planTrip();
 });
@@ -963,7 +994,11 @@ function show(evt) {
   state.from = end(evt.from); state.to = end(evt.to);
   fromInput.value = state.from ? state.from.label : "My location";
   toInput.value = state.to.label;
-  track("assistant_trip");
+  // Stops along the way and a time, when the rider asked for them.
+  state.stops = (evt.stops || []).slice(0, MAX_STOPS).map((st) => ({ place: end(st), stay: st.stay_min ?? 30, text: st.label }));
+  renderStops();
+  setWhen(evt.when?.at ? { mode: evt.when.mode, at: evt.when.at } : { mode: "now", at: null });
+  track("assistant_trip", { detail: { stops: state.stops.length, timing: state.when.mode } });
   planTrip();
 }
 
@@ -991,6 +1026,7 @@ function clearTrip({ focus = true } = {}) {
   block = null; results = null;
   state.plan = null; state.selected = null; state.view = "list"; state.searchId = null;
   state.to = null; state.from = null;
+  chainRun++; state.chain = null; state.stops = []; renderStops(); drawChainPins();
   toInput.value = ""; fromInput.value = "My location";
   if (map?.getSource("trip")) {
     const none = { type: "FeatureCollection", features: [] };
@@ -1004,7 +1040,35 @@ function clearTrip({ focus = true } = {}) {
   if (had) { track("trip_cleared"); announce("Trip cleared. Where to next?"); }
   if (focus && !isPhone()) toInput.focus();
 }
-window.dmvTrip = { goTo, startFrom, show, screen, clear: clearTrip };
+// A saved trip (My places > Trips, account.js): what the rider set, not the times. Opened
+// again, it's planned from that moment (leaving now, with live times) unless they pick
+// a time.
+function tripToSave() {
+  const ends = block?.ends;
+  if (!ends?.to) return null;
+  const pt = (p) => p && { lat: p.lat, lon: p.lon, label: p.label, address: p.address || null };
+  const stops = (block.stops || []).map((st) => ({ ...pt(st.place), stay_min: st.stay }));
+  const name = `${ends.to.label}${stops.length ? ` via ${stops.map((st) => st.label).join(", ")}` : ""}`;
+  return { name: name.slice(0, 80), from: pt(ends.from), stops, to: pt(ends.to) };
+}
+function saveTrip() {
+  const trip = tripToSave();
+  if (!trip) return;
+  track("trip_save_clicked", { search_id: state.searchId, detail: { stops: trip.stops.length } });
+  window.dmvAccount?.saveTrip(trip);
+}
+function loadTrip(trip) {
+  const end = (p) => p && { lat: p.lat, lon: p.lon, label: p.label, address: p.address, source: "saved" };
+  state.from = end(trip.from); state.to = end(trip.to);
+  fromInput.value = state.from ? state.from.label : "My location";
+  toInput.value = state.to.label;
+  state.stops = (trip.stops || []).map((st) => ({ place: end(st), stay: st.stay_min ?? 30, text: st.label }));
+  renderStops();
+  setWhen({ mode: "now", at: null });
+  track("saved_trip_opened", { detail: { stops: state.stops.length } });
+  planTrip();
+}
+window.dmvTrip = { goTo, startFrom, show, screen, clear: clearTrip, load: loadTrip };
 
 function renderQuick() {
   const box = $("quickPlaces");
@@ -1059,9 +1123,22 @@ function showSavedPopup(p, s) {
   box.querySelector("button")?.focus({ preventScroll: true });
 }
 
+// "Save" on the trip card, when the site has accounts (known once /api/account answers,
+// which can be after a trip from a link is already on screen).
+function addSaveButton(b) {
+  if (!b || !state.accounts || b.querySelector(".trip-save")) return;
+  const btn = document.createElement("button");
+  btn.className = "trip-save"; btn.type = "button";
+  btn.setAttribute("aria-label", "Save this trip to My places, to plan it again any time");
+  btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Save`;
+  btn.addEventListener("click", () => saveTrip());
+  b.querySelector(".trip-clear").before(btn);
+}
+
 window.addEventListener("dmv:places", (e) => {
   state.saved = e.detail.places || [];
   state.accounts = Boolean(e.detail.enabled || e.detail.signedIn);
+  addSaveButton(block);
   renderQuick(); drawSaved();
   if (state.plan && state.view === "list") render();
 });
@@ -1076,8 +1153,11 @@ function newBlock() {
   block = document.createElement("section");
   block.className = "trip-block";
   block.ends = { from: state.from, to: state.to };
+  block.stops = activeStops().map((st) => ({ ...st }));
+  block.when = { ...state.when };
   block.at = new Date();
-  const from = state.from?.label || "My location";
+  const via = block.stops.length ? `, via ${block.stops.map((st) => st.place.label).join(" and ")}` : "";
+  const from = (state.from?.label || "My location") + via;
   block.setAttribute("aria-label", `Trips to ${state.to.label}`);
   block.innerHTML = `<div class="trip-head">${ICONS.route}<div class="trip-ends">
       <strong>${esc(state.to.label)}</strong><small>From ${esc(from)}</small></div>
@@ -1085,6 +1165,7 @@ function newBlock() {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Clear</button></div>
     <div class="trip-body"></div>`;
   block.querySelector(".trip-clear").addEventListener("click", () => clearTrip());
+  addSaveButton(block);
   results = block.querySelector(".trip-body");
   append(block, { top: true });
   if (journey.on) endJourney({ restore: false });
@@ -1095,15 +1176,17 @@ function newBlock() {
 function freeze(el, { cleared = false } = {}) {
   el.classList.add("past");
   el.querySelector(".trip-clear")?.remove();
-  const n = el.plan?.options?.length || 0;
+  const n = el.chain ? (el.chain.legs.every((l) => chosenOf(l)) ? 1 : 0) : el.plan?.options?.length || 0;
   const when = (cleared ? new Date() : el.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const body = el.querySelector(".trip-body");
-  const said = cleared ? "Cleared" : n ? `${plural(n, "way", "ways")} to go` : "No trips found";
+  const said = cleared ? "Cleared" : el.chain ? (n ? "Trip with stops planned" : "No trip found") : n ? `${plural(n, "way", "ways")} to go` : "No trips found";
   body.innerHTML = `<p class="trip-past">${said} at ${esc(when)}.</p>
     <button class="btn small quiet" type="button">Check again</button>`;
   body.querySelector("button").addEventListener("click", () => {
     state.from = el.ends.from; state.to = el.ends.to;
     fromInput.value = state.from?.label || "My location"; toInput.value = state.to.label;
+    state.stops = (el.stops || []).map((st) => ({ ...st })); renderStops();
+    setWhen(el.when || { mode: "now", at: null });
     el.remove();
     planTrip();
   });
@@ -1145,17 +1228,32 @@ function describe(opt) {
 function screen() {
   if (!block || !state.plan) return null;
   const opt = state.plan.options?.[state.selected];
-  return {
+  const out = {
     from: block.ends.from?.label || "the rider's current location",
     to: block.ends.to.label,
     options: state.plan.options?.length || 0,
     selected: opt ? describe(opt) : null,
   };
+  if (state.plan.timing?.mode && state.plan.timing.mode !== "now") out.timing = whenText({ mode: state.plan.timing.mode, at: state.plan.timing.at });
+  const chain = state.chain;
+  if (chain) {
+    out.stops = chain.points.slice(1, -1).map((p) => `${p.label} (${stayLabel(p.stay_min || 0)} there)`);
+    out.leg_on_screen = `${chain.active + 1} of ${chain.legs.length}: ${chain.points[chain.active].label || "start"} to ${chain.points[chain.active + 1].label}`;
+    out.whole_trip = chain.legs.map((L, i) => {
+      const o = chosenOf(L);
+      return o ? `leg ${i + 1}: ${describe(o)}` : `leg ${i + 1}: not planned`;
+    });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ planning
 async function planTrip() {
   if (!state.to) return;
+  if (activeStops().length) return planChain();
+  chainRun++;
+  state.chain = null;
+  drawChainPins();
   newBlock();
   const card = block;
   let from = state.from;
@@ -1175,7 +1273,7 @@ async function planTrip() {
   try {
     const r = await fetch("/api/trip", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: state.to }),
+      body: JSON.stringify({ from, to: state.to, ...whenBody() }),
     });
     data = await r.json();
   } catch (_) {
@@ -1197,26 +1295,456 @@ async function planTrip() {
   if (state.modes.size) fetchModes(data, block);
 }
 
+// ------------------------------------------------------------------ stops and times
+// When to travel (leave now, depart at, arrive by) and stops along the way ("Add stop",
+// up to three, each with the time spent there). A trip with stops is planned by
+// /api/trip/chain (planning/timed.py), which sends each leg as soon as it's planned: the
+// legs show as a timeline above the options, one leg's options at a time (tap a leg).
+// Choosing another way for a leg re-times the legs after it, and the timeline says how
+// much of the time at each stop that leaves.
+const MAX_STOPS = 3;
+const STAYS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+state.stops = [];                          // {place, stay (minutes), text}
+state.when = { mode: "now", at: null };    // at: epoch seconds
+state.chain = null;                        // the trip with stops on screen
+const stopFields = $("stopFields");
+const stopInputs = () => [...stopFields.querySelectorAll(".stop-input")];
+const activeStops = () => state.stops.filter((s) => s.place);
+const stopOf = (field) => (field?.dataset.stop != null ? state.stops[+field.dataset.stop] : null);
+
+function stayLabel(m) {
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} hr ${r} min` : `${h} hr`;
+}
+function duration(s) {
+  const m = mins(s);
+  return m < 60 ? `${m} min` : stayLabel(m);
+}
+
+function renderStops({ focus = null } = {}) {
+  stopFields.innerHTML = state.stops.map((s, i) => {
+    const stays = STAYS.includes(s.stay) ? STAYS : [...STAYS, s.stay].sort((a, b) => a - b);
+    return `<div class="field stop-field">
+      <span class="dot stop" aria-hidden="true">${i + 1}</span>
+      <label class="visually-hidden" for="stopInput${i}">Stop ${i + 1}</label>
+      <input id="stopInput${i}" class="stop-input" data-stop="${i}" placeholder="Add a stop: search a place"
+             value="${esc(s.place?.label || s.text || "")}" role="combobox" aria-autocomplete="list"
+             aria-expanded="false" aria-controls="suggest" />
+      <button class="stop-remove" type="button" data-remove="${i}" aria-label="Remove stop ${i + 1}${s.place ? `, ${esc(s.place.label)}` : ""}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <label class="stay"><span class="stay-word">Time there</span>
+        <select data-stay="${i}" aria-label="Time at stop ${i + 1}" title="Time there">${stays.map((m) => `<option value="${m}"${m === s.stay ? " selected" : ""}>Stay ${stayLabel(m)}</option>`).join("")}</select></label>
+    </div>`;
+  }).join("");
+  stopInputs().forEach(wireField);
+  $("addStop").hidden = state.stops.length >= MAX_STOPS;
+  $("addStopText").textContent = state.stops.length ? "Add another stop" : "Add stop";
+  $("whereForm").classList.toggle("has-stops", state.stops.length > 0);
+  if (focus != null) stopInputs()[focus]?.focus();
+}
+
+let replanTimer = null;
+function replanSoon() {
+  clearTimeout(replanTimer);
+  replanTimer = setTimeout(() => { if (state.to) planTrip(); }, 450);
+}
+
+$("addStop").addEventListener("click", () => {
+  if (state.stops.length >= MAX_STOPS) return;
+  state.stops.push({ place: null, stay: 30, text: "" });
+  track("stop_added", { detail: { stops: state.stops.length } });
+  renderStops({ focus: state.stops.length - 1 });
+});
+stopFields.addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-stay]");
+  if (!sel) return;
+  const s = state.stops[+sel.dataset.stay];
+  s.stay = +sel.value;
+  track("stop_time_set", { detail: { minutes: s.stay } });
+  if (s.place) replanSoon();
+});
+stopFields.addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-remove]");
+  if (!rm) return;
+  const [gone] = state.stops.splice(+rm.dataset.remove, 1);
+  renderStops();
+  announce(`Stop removed.${state.stops.length ? "" : " The trip goes straight there."}`);
+  if (gone?.place && state.to) planTrip();
+  else (stopInputs()[+rm.dataset.remove] || $("addStop")).focus();
+});
+
+// ---- when to travel
+const whenPanel = $("whenPanel"), whenBtn = $("whenBtn");
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function dayName(epoch) {
+  const d = new Date(epoch * 1000), today = new Date();
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86400000);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  return d.toLocaleDateString([], days < 7 ? { weekday: "long" } : { weekday: "short", month: "short", day: "numeric" });
+}
+// "9:30 AM", "tomorrow 9:30 AM", "Saturday 9:30 AM"
+const dayClock = (epoch) => (dayName(epoch) === "today" ? clock(epoch) : `${dayName(epoch)} ${clock(epoch)}`);
+function whenText(w = state.when) {
+  if (w.mode === "now" || !w.at) return "Leave now";
+  return `${w.mode === "depart" ? "Depart" : "Arrive by"} ${dayClock(w.at)}`;
+}
+function whenMode() { return whenPanel.querySelector("input[name=whenMode]:checked").value; }
+function fillWhen() {
+  const w = state.when;
+  const at = w.at && w.mode !== "now" ? new Date(w.at * 1000)
+    : new Date(Math.ceil((Date.now() + 30 * 60000) / 900000) * 900000);   // half an hour on
+  const days = [];
+  for (let k = 0; k < 14; k++) {
+    const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k);
+    days.push(`<option value="${ymd(d)}">${k === 0 ? "Today" : k === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</option>`);
+  }
+  $("whenDay").innerHTML = days.join("");
+  $("whenDay").value = ymd(at);
+  $("whenTime").value = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  whenPanel.querySelector(`input[value=${w.at ? w.mode : "now"}]`).checked = true;
+  showWhenAt();
+}
+function showWhenAt() {
+  const mode = whenMode();
+  $("whenAt").hidden = mode === "now";
+  $("whenNote").classList.remove("warn");
+  $("whenNote").textContent = mode === "now" ? "Trips leaving now, with live times where agencies publish them."
+    : mode === "depart" ? "Trips leaving after this time, from the agencies' timetables."
+    : "Trips that get you there by this time, leaving as late as they can.";
+}
+function setWhenOpen(open) {
+  if (open) fillWhen();
+  if (open && isPhone()) { setMin(false, { focus: false }); setTall(true); }   // room for it
+  whenPanel.hidden = !open;
+  whenPanel.closest(".where").classList.toggle("when-open", open);
+  whenBtn.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  whenPanel.querySelector("input[name=whenMode]:checked").focus({ preventScroll: true });
+  requestAnimationFrame(() => whenPanel.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+}
+whenBtn.addEventListener("click", () => setWhenOpen(whenPanel.hidden));
+// Typing a place: the suggestions need the room, and the time waits.
+document.addEventListener("focusin", (e) => {
+  if (!whenPanel.hidden && e.target.matches?.("#fromInput, #toInput, .stop-input")) setWhenOpen(false);
+});
+whenPanel.addEventListener("change", (e) => { if (e.target.name === "whenMode") showWhenAt(); });
+whenPanel.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.stopPropagation(); setWhenOpen(false); whenBtn.focus(); }
+});
+$("whenDone").addEventListener("click", () => {
+  const mode = whenMode();
+  let next = { mode: "now", at: null };
+  if (mode !== "now") {
+    const [y, mo, d] = $("whenDay").value.split("-").map(Number);
+    const [h, mi] = ($("whenTime").value || "09:00").split(":").map(Number);
+    const at = new Date(y, mo - 1, d, h, mi).getTime() / 1000;
+    if (at < nowS() + 60) {
+      $("whenNote").textContent = "That time has already passed. Pick a later time, or Leave now.";
+      $("whenNote").classList.add("warn");
+      return;
+    }
+    next = { mode, at };
+  }
+  setWhen(next);
+  setWhenOpen(false);
+  whenBtn.focus();
+  track("trip_time_set", { detail: { mode: next.mode, hours_ahead: next.at ? Math.round((next.at - nowS()) / 3600) : 0 } });
+  if (state.to) planTrip();
+});
+function setWhen(w) {
+  state.when = w;
+  $("whenLabel").textContent = whenText(w);
+  whenBtn.classList.toggle("set", w.mode !== "now");
+}
+// What /api/trip and /api/trip/chain are told. A departure time that has passed since it
+// was picked is "leave now"; an arrival time is kept (the planner says if it has passed).
+function whenBody() {
+  const w = state.when;
+  if (w.mode === "now" || !w.at) return {};
+  if (w.mode === "depart") return w.at > nowS() + 60 ? { depart_at: Math.round(w.at) } : {};
+  return { arrive_by: Math.round(w.at) };
+}
+// The list's heading for a trip at another time.
+function timingNote(plan, n) {
+  const t = plan.timing;
+  if (!t || t.mode === "now") return null;
+  if (t.mode === "arrive") return `${plural(n, "way", "ways")} to arrive by ${dayClock(t.at)}, the latest to leave first.`;
+  return `${plural(n, "way", "ways")} to go, leaving after ${dayClock(t.at)}.`;
+}
+
+// ---- a trip with stops
+let chainRun = 0;
+const chosenOf = (leg) => (leg && leg.chosen != null ? leg.plan.options?.[leg.chosen] || null : null);
+const endOf = (p) => ({ lat: p.lat, lon: p.lon, label: p.label, source: p.source, address: p.address });
+
+async function planChain({ fromLeg = 0, startAt = null, refresh = false } = {}) {
+  const again = fromLeg > 0 || refresh;
+  const run = ++chainRun;
+  let chain = state.chain;
+  if (!again) {
+    newBlock();
+    const card = block;
+    let from = state.from;
+    if (!from) {
+      results.innerHTML = `<div class="status-line">Finding where you are…</div>`;
+      try { from = await locate(); }
+      catch (_) {
+        showNotice("Location is turned off for this site. Type a starting point instead.");
+        fromInput.value = ""; fromInput.focus(); return;
+      }
+    }
+    if (card !== block || run !== chainRun) return;
+    const stops = activeStops();
+    const points = [endOf(from), ...stops.map((s) => ({ ...endOf(s.place), stay_min: s.stay })), endOf(state.to)];
+    chain = state.chain = { points, legs: points.slice(1).map(() => null), active: 0, pending: true,
+      timing: null, notice: null, when: { ...state.when }, shown: false };
+    block.chain = chain;
+    state.plan = null; state.selected = null; state.view = "list"; state.note = null;
+    stopLive();
+    syncUrl();
+    render();
+  } else {
+    chain.previous = chain.legs.slice(fromLeg);
+    for (let i = fromLeg; i < chain.legs.length; i++) chain.legs[i] = null;
+    chain.pending = true;
+    if (fromLeg === 0) { chain.active = 0; chain.shown = false; state.plan = null; stopLive(); }
+    render();
+  }
+  const card = block;
+  const body = {
+    stops: chain.points.map((p) => ({ lat: p.lat, lon: p.lon, label: p.label || "", source: p.source || null, stay_min: p.stay_min ?? null })),
+    ...(fromLeg > 0 ? { from_leg: fromLeg, start_at: Math.round(startAt) } : whenBody()),
+    ...(refresh ? { refresh: true } : {}),
+  };
+  const stale = () => run !== chainRun || state.chain !== chain || card !== block;
+  let r;
+  try {
+    r = await fetch("/api/trip/chain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (_) {
+    if (!stale()) chainFailed(chain, "Couldn't reach the trip planner. Check your connection and try again.");
+    return;
+  }
+  if (stale()) return;
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    chainFailed(chain, d.notice || "Couldn't plan that trip. Please try again.");
+    return;
+  }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (stale()) { reader.cancel().catch(() => {}); return; }
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, k).trim();
+        buf = buf.slice(k + 1);
+        if (line) onChainLine(chain, JSON.parse(line));
+      }
+    }
+  } catch (_) {
+    if (!stale()) chainFailed(chain, "The connection dropped while planning. Please try again.");
+  }
+}
+
+function onChainLine(chain, msg) {
+  if (msg.type === "leg") {
+    const L = msg.leg;
+    L.plan.transit = L.plan.options || [];
+    chain.legs[L.index] = L;
+    // The first leg to show comes in first when leaving now or at a time: show it while
+    // the rest are planned.
+    if (L.index === chain.active && !chain.shown) return showLeg(L.index);
+    return render();
+  }
+  if (msg.type === "error") return chainFailed(chain, msg.notice);
+  if (msg.type === "done") {
+    chain.pending = false; chain.previous = null;
+    chain.timing = msg.timing; chain.notice = msg.notice || null; chain.complete = msg.complete;
+    if (msg.search_id) state.searchId = msg.search_id;
+    lastPlanned = nowS();
+    if (!chain.shown) {
+      const first = chain.legs.findIndex(Boolean);
+      if (first >= 0) return showLeg(Math.max(first, chain.active), { announceIt: true });
+    }
+    render(); drawPlan(false);
+    announce(chainSummary(chain) || chain.notice || "Trip planned.");
+  }
+}
+
+function chainFailed(chain, notice) {
+  chain.pending = false;
+  if (chain.previous) {               // re-timing failed: keep the legs there were
+    chain.legs.splice(chain.legs.length - chain.previous.length, chain.previous.length, ...chain.previous);
+    chain.previous = null;
+  }
+  chain.notice = notice;
+  render();
+  announce(notice);
+}
+
+// Show one leg's options under the timeline (the rest of the page works on that leg as
+// it does on a trip without stops: live times, the map, directions, following it).
+function showLeg(i, { announceIt = false } = {}) {
+  const chain = state.chain, L = chain?.legs[i];
+  if (!L) return;
+  chain.active = i; chain.shown = true;
+  state.plan = L.plan; block.plan = L.plan;
+  state.selected = L.chosen; state.view = "list"; state.note = null;
+  pin(block);
+  render();
+  drawPlan();
+  restartLive();
+  loadWalks(state.plan.options?.[state.selected]);
+  if (announceIt) announce(chainSummary(chain) || "Trip planned.");
+}
+
+// Another way chosen for the leg on screen: the legs after it leave from when the rider
+// is ready to go on (they arrive, then spend their time at the stop).
+function chainChose(i) {
+  const chain = state.chain, L = chain?.legs[chain.active];
+  if (!L || L.chosen === i) return;
+  L.chosen = i;
+  const opt = L.plan.options[i];
+  track("trip_leg_changed", { search_id: state.searchId, option_index: i, detail: { leg: chain.active } });
+  if (chain.active < chain.legs.length - 1 && opt) {
+    planChain({ fromLeg: chain.active + 1, startAt: Math.max(nowS(), opt.arrive_at + (L.stay_min || 0) * 60) });
+  }
+}
+
+function chainSummary(chain) {
+  const first = chosenOf(chain.legs[0]), last = chosenOf(chain.legs[chain.legs.length - 1]);
+  if (!first || !last || chain.legs.some((l) => !chosenOf(l))) return null;
+  const stops = chain.points.length - 2;
+  return `Leave ${dayClock(first.leave_at)}, arrive ${clock(last.arrive_at)}: ${duration(last.arrive_at - first.leave_at)} with ${plural(stops, "stop", "stops")}.`;
+}
+
+function chainHtml() {
+  const chain = state.chain;
+  if (!chain) return "";
+  const n = chain.legs.length, rows = [];
+  const first = chosenOf(chain.legs[0]), last = chosenOf(chain.legs[n - 1]);
+  const all = chain.legs.every((l) => chosenOf(l));
+  const head = all && !chain.pending
+    ? `<strong>Leave ${esc(dayClock(first.leave_at))} · arrive ${esc(clock(last.arrive_at))}</strong><small>${esc(duration(last.arrive_at - first.leave_at))} in all, with ${plural(n - 1, "stop", "stops")}</small>`
+    : `<strong>${chain.pending ? "Planning your trip…" : "Your trip"}</strong><small>${plural(n - 1, "stop", "stops")} along the way${chain.pending ? ", one leg at a time" : ""}</small>`;
+  chain.points.forEach((p, i) => {
+    const before = i ? chosenOf(chain.legs[i - 1]) : null, after = i < n ? chosenOf(chain.legs[i]) : null;
+    let time = "", extra = "";
+    if (i === 0) time = after ? `Leave ${clock(after.leave_at)}` : "";
+    else if (i === n) {
+      time = before ? `Arrive ${clock(before.arrive_at)}` : "";
+      const t = chain.timing;
+      if (before && t?.mode === "arrive") {
+        const early = t.at - before.arrive_at;
+        extra = early >= 0 ? `${early >= 60 ? `${mins(early)} min before` : "By"} ${clock(t.at)}`
+          : `<span class="warn">${mins(-early)} min after ${clock(t.at)}</span>`;
+      }
+    } else {
+      const stay = p.stay_min || 0;
+      time = before ? `Arrive ${clock(before.arrive_at)} · stay ${stayLabel(stay)}` : `Stay ${stayLabel(stay)}`;
+      if (before && after) {
+        const spare = after.leave_at - (before.arrive_at + stay * 60);
+        extra = spare >= 0
+          ? `Leave at ${clock(after.leave_at)}${spare >= 120 ? `, ${mins(spare)} min to spare` : ""}`
+          : `<span class="warn">Leave at ${clock(after.leave_at)}: that's ${mins(stay * 60 + spare)} of your ${stayLabel(stay)} here</span>`;
+      }
+    }
+    const kind = i === 0 ? "start" : i === n ? "end" : "stop";
+    rows.push(`<li class="chain-place ${kind}"><span class="cp-dot" aria-hidden="true">${kind === "stop" ? i : ""}</span>
+      <div class="cp-text"><span class="cp-name">${esc(p.label || (i ? "Stop" : "My location"))}</span>
+      ${time ? `<span class="cp-time">${esc(time)}</span>` : ""}${extra ? `<span class="cp-extra">${extra}</span>` : ""}</div></li>`);
+    if (i === n) return;
+    const L = chain.legs[i], opt = chosenOf(L);
+    let what;
+    if (!L) what = `<span class="cl-wait">Planning…</span>`;
+    else if (!opt) what = `<span class="warn">No trips found</span>`;
+    else if (opt.walk_only) what = `<span class="walk-mins">${ICONS.walk}Walk ${mins(opt.walk_s)} min</span>`;
+    else what = `<span class="cl-pills">${rides(opt).map(ridePills).join(ICONS.chev) || `${ICONS.walk}`}</span><span class="cl-min">${esc(duration(opt.duration_s))}</span>`;
+    const on = i === chain.active && chain.shown;
+    rows.push(`<li class="chain-leg${on ? " active" : ""}"><button type="button" data-leg="${i}" aria-pressed="${on}"${L ? "" : " disabled"}
+      aria-label="Leg ${i + 1} of ${n}: ${esc(p.label || "start")} to ${esc(chain.points[i + 1].label)}.${opt ? ` ${esc(rides(opt).map(linesLabel).join(" then ") || "Walk")}, ${esc(duration(opt.duration_s))}.` : ""} Show its options.">
+      <span class="cl-line" aria-hidden="true"></span><span class="cl-body">${what}</span>
+      <span class="cl-go">${on ? "Showing" : "Options"}</span></button></li>`);
+  });
+  return `<section class="chain${chain.pending ? " pending" : ""}" aria-label="Your trip with ${plural(n - 1, "stop", "stops")}">
+    <div class="chain-head">${head}</div>
+    <ol class="chain-list">${rows.join("")}</ol>
+    ${chain.notice ? `<div class="notice">${esc(chain.notice)}</div>` : ""}
+  </section>`;
+}
+
+function wireChain() {
+  results?.querySelectorAll(".chain-leg button[data-leg]").forEach((b) => b.addEventListener("click", () => {
+    const i = +b.dataset.leg;
+    if (i === state.chain.active && state.view === "list") return;
+    track("trip_leg_opened", { search_id: state.searchId, detail: { leg: i } });
+    showLeg(i);
+    results.querySelector(".chain-leg.active button")?.focus();
+  }));
+}
+
+// The leg heading above its options: "Leg 2 of 3: Pharmacy to Lunch."
+function legNote() {
+  const chain = state.chain;
+  if (!chain) return "";
+  const i = chain.active, n = chain.legs.length, L = chain.legs[i];
+  if (!L) return "";
+  const from = chain.points[i].label || "your start", to = chain.points[i + 1].label;
+  const ready = i > 0 ? chosenOf(chain.legs[i - 1]) : null;
+  const when = ready ? `, once you're ready to go on at ${clock(ready.arrive_at + (chain.points[i].stay_min || 0) * 60)}` : "";
+  return `<p class="leg-note"><strong>Leg ${i + 1} of ${n}:</strong> ${esc(from)} to ${esc(to)}${esc(when)}.</p>`;
+}
+
+// Numbered pins for the stops on the map (the start and destination have their own).
+let stopPins = [];
+function drawChainPins() {
+  stopPins.forEach((m) => m.remove());
+  stopPins = [];
+  if (!map || !state.chain) return;
+  state.chain.points.slice(1, -1).forEach((p, i) => {
+    const el = document.createElement("div");
+    el.className = "stop-pin";
+    el.textContent = String(i + 1);
+    el.setAttribute("aria-hidden", "true");
+    stopPins.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
+  });
+}
+
 function render() {
   const plan = state.plan;
-  if (!plan) return;
+  if (!plan) {
+    // A trip with stops still being planned: the timeline fills in leg by leg.
+    if (state.chain && results) { results.innerHTML = chainHtml(); wireChain(); }
+    return;
+  }
   freshenWalk(plan);
   const checking = plan.pending?.size ? `<div class="status-line modes-status">${ICONS.bike}Checking ${[...plan.pending].map((m) => MODES[m].label.replace("My bike", "bike").replace("Drive to park & ride", "park & ride")).join(" and ")} options…</div>` : "";
   if (!plan.options?.length) {
     showNotice(plan.pending?.size ? (plan.notice || "No bus or train trips found.") : (plan.notice || "No trips found."), checking ? `<p class="modes-wait">${checking}</p>` : "");
+    if (state.chain && results) { results.insertAdjacentHTML("afterbegin", chainHtml() + legNote()); wireChain(); }
     return;
   }
   updatePeek();
   if (state.view === "detail" && state.selected != null) return renderDetail(plan.options[state.selected]);
   const shown = plan.options.map((opt, i) => [opt, i]).filter(([opt]) => !departed(opt));
   const n = shown.length;
-  const liveNote = plan.live_available === false ? " Live times are paused; showing the timetable." : "";
-  results.innerHTML = (state.note ? `<div class="notice">${esc(state.note)}</div>` : "")
-    // A later trip (nothing sooner goes straight there) says when it leaves instead.
-    + `<div class="status-line">${plan.next_trip && n ? esc(laterNote(plan, shown[0][0])) : `${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}.`} Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
+  const liveNote = plan.live_available === false && plan.timing?.mode !== "depart" ? " Live times are paused; showing the timetable." : "";
+  // A later trip (nothing sooner goes straight there) says when it leaves instead.
+  const heading = plan.next_trip && n ? esc(laterNote(plan, shown[0][0]))
+    : esc(timingNote(plan, n) || `${plural(n, "way", "ways")} to go in the next ${span(plan.window_min)}.`);
+  results.innerHTML = chainHtml() + legNote()
+    + (state.note ? `<div class="notice">${esc(state.note)}</div>` : "")
+    + `<div class="status-line">${heading} Tap a trip to see it on the map, and again for directions.${liveNote}</div>`
     + checking
     + saveButton()
     + shown.map(([opt, i]) => optionCard(opt, i)).join("");
+  wireChain();
   $("savePlace")?.addEventListener("click", () => {
     const t = state.to;
     window.dmvAccount?.savePlace({ name: t.label, lat: t.lat, lon: t.lon, address: t.address || t.label, kind: t.kind });
@@ -1229,7 +1757,9 @@ function render() {
       state.view = "detail"; render();
       track("details_opened", { search_id: state.searchId, option_index: i });
     } else {
-      state.selected = i; render(); drawPlan(); restartLive(); loadWalks(state.plan.options[i]);
+      state.selected = i;
+      if (state.chain) chainChose(i);
+      render(); drawPlan(); restartLive(); loadWalks(state.plan.options[i]);
       track("option_selected", { search_id: state.searchId, option_index: i });
     }
   }));
@@ -1239,7 +1769,7 @@ function render() {
 // "Save this place" for a destination picked from the search (not one already saved).
 function saveButton() {
   const t = state.to;
-  if (!state.accounts || !t || t.source === "saved" || t.source === "my_location") return "";
+  if (state.chain || !state.accounts || !t || t.source === "saved" || t.source === "my_location") return "";
   if (state.saved.some((p) => Math.abs(p.lat - t.lat) < 0.0005 && Math.abs(p.lon - t.lon) < 0.0005)) return "";
   return `<button class="save-place" id="savePlace" type="button">${KIND.attraction.icon}Save ${esc(t.label)} to My places</button>`;
 }
@@ -1249,8 +1779,10 @@ function countdown(opt) {
   if (opt.door_to_door) return { cls: "walk", n: `${mins(opt.duration_s)}`, u: opt.mode === "bikeshare" ? "min by bikeshare" : "min by bike" };
   const m = Math.round((opt.leave_at - nowS()) / 60);
   if (m <= 0) return { cls: "now", n: "Now", u: "Leave now" };
-  // Hours away (the next trip when nothing sooner goes straight there): the time, not a count.
-  if (m >= 90) return { cls: "later", n: clock(opt.leave_at), u: `Leave ${dayWord(opt.leave_at)}`, at: true };
+  // Hours away (the next trip when nothing sooner goes straight there), or a trip planned
+  // for later, or a later leg of a trip with stops: the time, not a count.
+  const later = (state.plan?.timing && state.plan.timing.mode !== "now") || (state.chain && state.chain.active > 0);
+  if (m >= 90 || (later && m > 20)) return { cls: "later", n: clock(opt.leave_at), u: `Leave ${dayWord(opt.leave_at)}`, at: true };
   return { cls: "", n: `${m}`, u: `min, leave by ${clock(opt.leave_at)}` };
 }
 
@@ -1368,7 +1900,7 @@ function walkCard(opt, i) {
       aria-label="Option ${i + 1}: walk ${mins(opt.walk_s)} minutes. Arrive ${clock(opt.arrive_at)}.">
     <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
     <div class="pills"><span class="walk-mins">${ICONS.walk}Walk${esc(far)}</span></div>
-    <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong> if you leave now. No bus or train needed.<br>Free</div>
+    <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong> ${leaveWords(opt)}. No bus or train needed.<br>Free</div>
   </button>`;
 }
 
@@ -1384,12 +1916,19 @@ function rideCard(opt, i) {
       aria-label="Option ${i + 1}: ${esc(what)} ${mins(opt.duration_s)} minutes. Arrive ${clock(opt.arrive_at)}.">
     <div class="count ${c.cls}" data-leave="${opt.leave_at}"><span class="n">${esc(c.n)}</span><span class="u">${esc(c.u)}</span></div>
     <div class="pills"><span class="walk-mins mode-mins" style="--c:${m.color}">${ICONS[m.icon]}${esc(what)}${esc(far)}</span></div>
-    <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong> if you leave now. No bus or train needed.${modeNote(opt)}</div>
+    <div class="meta">Arrive <strong>${clock(opt.arrive_at)}</strong> ${leaveWords(opt)}. No bus or train needed.${modeNote(opt)}</div>
   </button>`;
+}
+
+// "if you leave now", or for a trip at another time "if you leave at 9:40 AM".
+function leaveWords(opt) {
+  const timed = state.plan?.timing && state.plan.timing.mode !== "now";
+  return timed ? `if you leave at ${clock(opt.leave_at)}` : "if you leave now";
 }
 
 // A walk-only or bike-only option has no departure: its times run from now.
 function freshenWalk(plan) {
+  if (plan?.timing && plan.timing.mode !== "now") return;   // a later trip keeps its times
   for (const o of plan?.options || []) {
     if (!anytime(o)) continue;
     const total = o.walk_only ? o.walk_s : o.legs.reduce((t, l) => t + l.duration_s, 0);
@@ -1442,7 +1981,8 @@ function tripSteps(opt) {
 function renderDetail(opt) {
   const steps = tripSteps(opt);
   results.innerHTML = `<div class="detail">
-    <button class="back" id="backBtn" type="button">${ICONS.back}All options</button>
+    <button class="back" id="backBtn" type="button">${ICONS.back}${state.chain ? "Your trip and this leg's options" : "All options"}</button>
+    ${legNote()}
     <div class="detail-head"><span class="big">${clock(opt.leave_at)}</span><span>leave, arrive ${clock(opt.arrive_at)} (${mins(opt.duration_s)} min)</span></div>
     <button class="btn primary follow-btn" id="followTrip" type="button">${ICONS.route}Follow step by step on the map</button>
     <ol class="steps">${steps.map((s, i) => `
@@ -1555,6 +2095,9 @@ async function checkTrip() {
   if (!plan || !block || journey.on || document.hidden || replanning) return;
   const since = nowS() - lastPlanned;
   if (since < MIN_GAP_S) return;
+  if (state.chain) return checkChain(since);
+  // A trip at a later time: nothing to refresh until it's close (then its live times).
+  if (plan.timing && plan.timing.mode !== "now" && (plan.options?.[0]?.leave_at ?? 0) - nowS() > 45 * 60) return;
   const opts = plan.options || [];
   const chosen = opts[state.selected];
   const left = opts.filter((o) => !departed(o)).length;
@@ -1568,6 +2111,24 @@ async function checkTrip() {
   }
 }
 
+// A trip with stops: when the first leg's chosen trip has left before the rider set off
+// (leaving now), or it's gone stale, plan it again from now, keeping the stops.
+function checkChain(since) {
+  const chain = state.chain;
+  if (chain.pending || chain.when.mode !== "now") return;
+  const first = chosenOf(chain.legs[0]);
+  if ((first && departed(first) && chain.active === 0) || since >= 2 * STALE_S) {
+    lastPlanned = nowS();
+    const was = first;
+    planChain({ refresh: true }).then(() => {
+      if (was && departed(was) && state.chain === chain && state.plan) {
+        state.note = "Your first trip has left. Here is the trip from now.";
+        render();
+      }
+    });
+  }
+}
+
 async function replan(reason, here = null) {
   const card = block, plan = state.plan;
   if (!card || replanning) return;
@@ -1578,7 +2139,7 @@ async function replan(reason, here = null) {
     const from = card.ends.from || here || await locate();
     const r = await fetch("/api/trip", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: card.ends.to, refresh: true }),
+      body: JSON.stringify({ from, to: card.ends.to, refresh: true, ...whenBody() }),
     });
     if (!r.ok) return;                                  // keep what's on screen
     const data = await r.json();
@@ -1628,12 +2189,19 @@ function syncUrl() {
   $("whereForm").classList.toggle("planned", Boolean(state.to));   // app.css: phones swap rows
   const p = new URLSearchParams();
   // Saved places (a hotel, a home) never go into the address bar or shared links.
-  if (state.to?.source === "saved" || state.from?.source === "saved") {
+  if (state.to?.source === "saved" || state.from?.source === "saved" || activeStops().some((st) => st.place.source === "saved")) {
     history.replaceState(null, "", location.pathname);
     return;
   }
   if (state.to) { p.set("to", `${state.to.lat.toFixed(5)},${state.to.lon.toFixed(5)}`); p.set("tolabel", state.to.label); }
   if (state.from) { p.set("from", `${state.from.lat.toFixed(5)},${state.from.lon.toFixed(5)}`); p.set("fromlabel", state.from.label); }
+  // Stops along the way (s1, s2, s3, with the time there) and when to travel.
+  if (state.to) activeStops().forEach((st, i) => {
+    p.set(`s${i + 1}`, `${st.place.lat.toFixed(5)},${st.place.lon.toFixed(5)}`);
+    p.set(`s${i + 1}label`, st.place.label);
+    p.set(`s${i + 1}stay`, String(st.stay));
+  });
+  if (state.to && state.when.mode !== "now" && state.when.at) p.set(state.when.mode, String(Math.round(state.when.at)));
   history.replaceState(null, "", p.toString() ? `?${p}` : location.pathname);
 }
 
@@ -1642,6 +2210,16 @@ state.from = placeParam(startParams, "from");
 state.to = placeParam(startParams, "to");
 if (state.from) fromInput.value = state.from.label;
 if (state.to) toInput.value = state.to.label;
+for (let i = 1; i <= MAX_STOPS; i++) {
+  const place = placeParam(startParams, `s${i}`);
+  if (place) state.stops.push({ place, stay: Math.max(0, Math.min(720, parseInt(startParams.get(`s${i}stay`), 10) || 30)), text: place.label });
+}
+if (state.stops.length) renderStops();
+for (const mode of ["depart", "arrive"]) {
+  const at = Number(startParams.get(mode));
+  // A link to a time that has passed plans the trip from now.
+  if (at && at > nowS() + 60) setWhen({ mode, at });
+}
 
 // A visit: where it came from (the other site's name only) and the screen size.
 let referrer = "";

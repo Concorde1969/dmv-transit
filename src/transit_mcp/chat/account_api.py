@@ -9,6 +9,10 @@
     POST   /api/account/places        {place}       -> saves a place
     PUT    /api/account/places/{id}   {place}
     DELETE /api/account/places/{id}
+    POST   /api/account/trips         {name, from, stops, to} -> saves a trip (no times:
+                                                       it's planned again when opened)
+    PUT    /api/account/trips/{id}    {name}         -> renames it
+    DELETE /api/account/trips/{id}
 
 The session cookie is HttpOnly, Secure on the public site and SameSite=Lax; requests
 that change anything must also come from this site's own pages (Origin check).
@@ -25,7 +29,16 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from transit_mcp.accounts import KINDS, AccountStore, PlaceError, PlaceInput, normalize_email
+from transit_mcp.accounts import (
+    KINDS,
+    MAX_TRIP_STOPS,
+    MAX_TRIPS,
+    AccountStore,
+    PlaceError,
+    PlaceInput,
+    TripInput,
+    normalize_email,
+)
 from transit_mcp.chat.guard import DailyCap, RateLimiter
 from transit_mcp.geocode import in_region
 from transit_mcp.mailer import Mailer, MailError, code_email
@@ -92,6 +105,25 @@ class PlaceBody(BaseModel):
     end_date: date | None = None
 
 
+class TripPoint(BaseModel):
+    lat: float
+    lon: float
+    label: str = Field(default="", max_length=200)
+    address: str | None = Field(default=None, max_length=200)
+    stay_min: int | None = Field(default=None, ge=0, le=720)
+
+
+class TripBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    from_: TripPoint | None = Field(default=None, alias="from")
+    stops: list[TripPoint] = Field(default_factory=list, max_length=MAX_TRIP_STOPS)
+    to: TripPoint
+
+
+class TripName(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
 def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
@@ -132,6 +164,7 @@ def _event(request: Request, event: str, **detail) -> None:
 def _account(svc: AccountService, user: dict) -> dict:
     return {"signed_in": True, "enabled": True, "email": user.get("email"),
             "places": svc.store.places(user["id"]), "plan": svc.store.plan(user["id"]),
+            "trips": svc.store.trips(user["id"]), "max_trips": MAX_TRIPS,
             "kinds": list(KINDS),
             "max_places": svc.store.max_places}
 
@@ -298,3 +331,46 @@ def delete_place(request: Request, place_id: int) -> JSONResponse:
         return refused
     svc.store.delete_place(user["id"], place_id)
     return JSONResponse({"ok": True, "places": svc.store.places(user["id"])})
+
+
+@router.post("/api/account/trips")
+def add_trip(request: Request, body: TripBody) -> JSONResponse:
+    svc, user, refused = _place_request(request)
+    if refused:
+        return refused
+    points = [p for p in (body.from_, *body.stops, body.to) if p is not None]
+    if not all(in_region(p.lat, p.lon) for p in points):
+        return _message("Part of that trip is outside the DC, Maryland and Northern "
+                        "Virginia area this planner covers.", 422)
+    try:
+        trip = svc.store.add_trip(user["id"], TripInput(
+            name=body.name, start=body.from_.model_dump() if body.from_ else None,
+            stops=[p.model_dump() for p in body.stops], to=body.to.model_dump()))
+    except PlaceError as exc:
+        return _message(str(exc), 422)
+    _event(request, "trip_saved", stops=len(body.stops), from_here=body.from_ is None)
+    return JSONResponse({"ok": True, "trip": trip, "trips": svc.store.trips(user["id"])},
+                        status_code=201)
+
+
+@router.put("/api/account/trips/{trip_id}")
+def rename_trip(request: Request, trip_id: int, body: TripName) -> JSONResponse:
+    svc, user, refused = _place_request(request)
+    if refused:
+        return refused
+    try:
+        trip = svc.store.rename_trip(user["id"], trip_id, body.name)
+    except PlaceError as exc:
+        return _message(str(exc), 422)
+    if trip is None:
+        return _message("That trip isn't in your list any more.", 404)
+    return JSONResponse({"ok": True, "trip": trip, "trips": svc.store.trips(user["id"])})
+
+
+@router.delete("/api/account/trips/{trip_id}")
+def delete_trip(request: Request, trip_id: int) -> JSONResponse:
+    svc, user, refused = _place_request(request)
+    if refused:
+        return refused
+    svc.store.delete_trip(user["id"], trip_id)
+    return JSONResponse({"ok": True, "trips": svc.store.trips(user["id"])})

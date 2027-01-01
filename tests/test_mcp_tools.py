@@ -55,7 +55,7 @@ class FakePlanner:
     def __init__(self, db, *, cfg, realtime, agencies, tz, now):
         FakePlanner.made.append({"realtime": realtime, "now": now})
 
-    def plan(self, o, d):
+    def plan(self, o, d, **_):
         FakePlanner.made[-1].update(origin=o, destination=d)
         return {"options": [], "notice": "none"}
 
@@ -374,3 +374,32 @@ def test_privacy_page_is_served(monkeypatch, isolated_settings):
         assert proof.status_code == 200 and proof.text.startswith("v=MCPv1; k=ed25519; p=")
         token = c.get("/.well-known/openai-apps-challenge")
         assert token.status_code == 200 and token.text == "B-hcKGPU0Hd6EIOL8YrCv5GzdEvJ-2ZombAJANVlsFU"
+
+
+def test_plan_trip_arrive_by_looks_back_from_the_time(tools):
+    by = (datetime.now(TZ) + timedelta(days=2)).replace(hour=14, minute=0, second=0,
+                                                        microsecond=0)
+    out = server.plan_trip("Union Station", "Union Station", arrive_by=by.strftime("%Y-%m-%dT%H:%M"))
+    assert "2:00 PM" in out["arriving_by"] and "leaving_after" not in out
+    assert all(m["now"] < by and m["realtime"] is None for m in FakePlanner.made)
+    both = server.plan_trip("Union Station", "Union Station", depart_at="2030-01-01T09:00",
+                            arrive_by="2030-01-01T10:00")
+    assert both["error"] == "both_times"
+    assert server.plan_trip("Union Station", "Union Station",
+                            arrive_by="2020-01-01T09:00")["error"] == "bad_arrive_by"
+
+
+def test_plan_trip_through_stops(tools):
+    out = server.plan_trip("Union Station", "Union Station",
+                           stops=[{"place": "38.889336,-76.980312", "stay_minutes": 45}])
+    assert out["stops"][0]["stay_minutes"] == 45 and len(out["legs"]) >= 1
+    assert "legs" in out and "options" not in out and "unofficial" in out["note"]
+    assert server.plan_trip("Union Station", "Union Station",
+                            stops=[{"place": "x"}] * 4)["error"] == "too_many_stops"
+    assert server.plan_trip("Union Station", "Union Station",
+                            stops=[{"stay_minutes": 5}])["error"] == "bad_stops"
+    tools.hits = []
+    missing = server.plan_trip("Union Station", "Union Station",
+                               stops=[{"place": "nowhere at all", "stay_minutes": 5}])
+    assert missing["error"] == "could_not_find_place"
+    assert missing["stops_not_found"] == ["nowhere at all"]

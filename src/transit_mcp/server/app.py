@@ -360,7 +360,8 @@ def _departure(text: str, tz: ZoneInfo, now: datetime) -> datetime | None:
 
 
 @tool
-def plan_trip(origin: str, destination: str, depart_at: str | None = None) -> dict:
+def plan_trip(origin: str, destination: str, depart_at: str | None = None,
+              arrive_by: str | None = None, stops: list[dict] | None = None) -> dict:
     """Real trip options from the agencies' timetables, like the site's map: trips leaving
     in the 3 hours after the given time from each agency's closest stops (up to about a
     mile's walk; the walking time is part of each option), direct trips first, one
@@ -376,60 +377,131 @@ def plan_trip(origin: str, destination: str, depart_at: str | None = None) -> di
     involves. Use this whenever a rider asks how to get somewhere at a particular time;
     use plan_connection for general "how would I get there" and which days it works.
 
+    Arrive by: with arrive_by, the trips that get there by that time, the latest-leaving
+    first (aiming to arrive about 5 minutes early when a trip allows).
+
+    Stops along the way: with stops (up to 3, in order, each with the minutes the rider
+    will spend there), the trip is planned leg by leg — each leg leaving once the rider
+    is done at the stop before — and every leg lists its options, the first being the one
+    the times that follow are based on. With arrive_by, the legs are planned backward from
+    the destination so the rider gets there on time. Each stop says when the rider arrives,
+    when they're ready to go on and the minutes to spare before the next leg leaves.
+
     Args:
         origin: An address, landmark, station, or "lat,lon" (a `point` from
             geocode_address is best).
         destination: Same as origin.
         depart_at: When to leave, in local Eastern time, as "YYYY-MM-DDTHH:MM"
-            (e.g. "2026-11-02T09:30"). Leave it out to leave now.
+            (e.g. "2026-11-02T09:30"). Leave it and arrive_by out to leave now.
+        arrive_by: Arrive at the destination by this local Eastern time,
+            "YYYY-MM-DDTHH:MM". Not with depart_at.
+        stops: Optional places to visit on the way, in order: a list of
+            {"place": address/landmark/station/"lat,lon", "stay_minutes": minutes there}.
     """
+    from transit_mcp.planning import timed
     from transit_mcp.planning.describe import brief_option, clock
     from transit_mcp.planning.live import LivePlanner, LiveSettings, next_trip_notice
+    from transit_mcp.walking import route_option
 
     h = _trip_helpers()
     settings = h["settings"]
     tz = ZoneInfo(settings.timezone)
     now = datetime.now(tz)
-    start = now
-    if depart_at:
-        start = _departure(depart_at, tz, now)
-        if start is None:
-            return {"error": "bad_depart_at",
-                    "message": "depart_at must be a future local time like "
-                               f"{now.strftime('%Y-%m-%d')}T09:30. It's now "
-                               f"{now.strftime('%Y-%m-%dT%H:%M')}."}
-    later = (start - now).total_seconds() > 300     # live updates only cover the present
-    with _db() as db:
-        o, d = _place(db, origin), _place(db, destination)
-        if not o or not d:
-            return {"error": "could_not_find_place",
-                    "origin_found": bool(o), "destination_found": bool(d),
-                    "message": "Try geocode_address with a fuller address."}
-        result = LivePlanner(db, cfg=LiveSettings.from_settings(settings),
-                             realtime=None if later else h["realtime"], agencies=h["agencies"],
-                             tz=settings.timezone, now=start).plan(o, d)
+    if depart_at and arrive_by:
+        return {"error": "both_times",
+                "message": "Give depart_at or arrive_by, not both."}
+    times = {}
+    for name, text in (("depart_at", depart_at), ("arrive_by", arrive_by)):
+        if text:
+            times[name] = _departure(text, tz, now)
+            if times[name] is None:
+                return {"error": f"bad_{name}",
+                        "message": f"{name} must be a future local time like "
+                                   f"{now.strftime('%Y-%m-%d')}T09:30. It's now "
+                                   f"{now.strftime('%Y-%m-%dT%H:%M')}."}
+    stops = list(stops or [])
+    if len(stops) > timed.MAX_STOPS:
+        return {"error": "too_many_stops",
+                "message": f"Up to {timed.MAX_STOPS} stops along the way."}
+    if any(not isinstance(st, dict) or not str(st.get("place") or "").strip() for st in stops):
+        return {"error": "bad_stops",
+                "message": 'Each stop is {"place": "...", "stay_minutes": 30}.'}
+    cfg = LiveSettings.from_settings(settings)
+
+    def make(start: datetime, live: bool):
+        return LivePlanner(db, cfg=cfg, realtime=h["realtime"] if live else None,
+                           agencies=h["agencies"], tz=settings.timezone, now=start)
+
+    def finish(result: dict, o, d, start_s: int) -> None:
         # Walking directions over real streets for the first option's walks to and from
         # transit (the rest keep the planner's estimate; the allowance is small).
-        if result["options"]:
-            from transit_mcp.walking import route_option
-
+        if result.get("options"):
             route_option(db, _walker(), result["options"][0], result["origin"],
-                         result["destination"], start.timestamp(), only_ends=True)
+                         result["destination"], start_s, only_ends=True)
             if result.get("next_trip"):     # the leave time may have moved
                 result["notice"] = next_trip_notice(result, tz)
 
-    return {
-        "from": o.label, "to": d.label,
-        "leaving_after": start.strftime("%A, %B %d, %Y, ") + clock(start.timestamp(), tz),
-        "options": [brief_option(x, tz) for x in result["options"]],
-        "notice": result.get("notice"),
+    with _db() as db:
+        names = [origin, *(str(st["place"]) for st in stops), destination]
+        points = [_place(db, x) for x in names]
+        if not all(points):
+            out = {"error": "could_not_find_place",
+                   "origin_found": bool(points[0]), "destination_found": bool(points[-1]),
+                   "message": "Try geocode_address with a fuller address."}
+            if stops:
+                out["stops_not_found"] = [x for x, p in zip(names[1:-1], points[1:-1]) if not p]
+            return out
+        if stops:
+            stays = timed.stays([st.get("stay_minutes") for st in stops], len(stops))
+            result = timed.chain(make, points, stays, now=now, finish=finish,
+                                 depart_at=times.get("depart_at"),
+                                 arrive_by=times.get("arrive_by"))
+        else:
+            result = timed.leg(make, points[0], points[-1], now=now, finish=finish,
+                               depart_at=times.get("depart_at"),
+                               arrive_by=times.get("arrive_by"))
+
+    def when(epoch) -> str | None:
+        if not epoch:
+            return None
+        t = datetime.fromtimestamp(epoch, tz)
+        return t.strftime("%A, %B %d, %Y, ") + clock(epoch, tz)
+
+    timing = result.get("timing") or {}
+    out = {"from": points[0].label, "to": points[-1].label}
+    if timing.get("mode") == "arrive":
+        out["arriving_by"] = when(timing["at"])
+    else:
+        out["leaving_after"] = when(timing.get("at") or now.timestamp())
+    if stops:
+        out["stops"] = [{"name": p.label, "stay_minutes": m}
+                        for p, m in zip(points[1:-1], stays)]
+        legs = []
+        for x in result["legs"]:
+            opts = x["plan"].get("options") or []
+            row = {"leg": f"{x['from']['label']} to {x['to']['label']}",
+                   "options": [brief_option(o, tz) for o in opts[:3]],
+                   "notice": x["plan"].get("notice")}
+            if x.get("ready_at"):
+                row["ready_to_go_on_at"] = clock(x["ready_at"], tz)
+            if x.get("spare_s") is not None:
+                row["minutes_to_spare_before_next_leg"] = x["spare_s"] // 60
+            legs.append(row)
+        out.update(legs=legs, complete=result["complete"],
+                   leave_at=when(result.get("leave_at")), arrive_at=when(result.get("arrive_at")),
+                   notice=result.get("notice"))
+    else:
+        out.update(options=[brief_option(x, tz) for x in result["options"]],
+                   notice=result.get("notice"))
+    out.update({
         "note": "Departure times marked (live) include real-time updates; others are the "
                 "timetable. This is an unofficial tool, not affiliated with WMATA or any "
                 "transit agency.",
         "source": "Agencies' GTFS timetables via Transitland, live departures from "
                   "Transitland",
         "url": "https://www.transit.land/",
-    }
+    })
+    return out
 
 
 @tool

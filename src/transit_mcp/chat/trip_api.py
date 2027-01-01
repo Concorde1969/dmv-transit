@@ -2,7 +2,14 @@
 
     GET  /api/geocode?q=...          places matching a search (DMV region)
     GET  /api/reverse?lat=..&lon=..  a readable name for a point (e.g. "My location")
-    POST /api/trip                   {"from": {lat, lon, label}, "to": {...}} -> options
+    POST /api/trip                   {"from": {lat, lon, label}, "to": {...}} -> options;
+                                     with "depart_at" or "arrive_by" (epoch s) for a
+                                     trip at another time
+    POST /api/trip/chain             {"stops": [{lat, lon, label, stay_min}, ...] (start,
+                                     stops along the way, destination), "depart_at" |
+                                     "arrive_by"} -> a trip through each stop, leg by leg
+                                     (planning/timed.py); "from_leg" + "start_at" plan
+                                     the legs from one on again
     POST /api/trip/modes             the same, with "modes": ["bike", "bikeshare", "drive"]
                                      -> more options: bike, bikeshare, drive to transit
     POST /api/trip/live              {"rides": [{agency, stop_id, trip_id}]} -> live times
@@ -15,16 +22,19 @@ budget (``api_budget.py``).
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import queue
+import threading
 import time
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from transit_mcp.agencies import load_agencies
@@ -45,7 +55,7 @@ from transit_mcp.ingest.gtfs.clusters import haversine_m
 from transit_mcp.ingest.http import HttpClient
 from transit_mcp.ingest.transitland import _secret, atlas_file_for, feed_record
 from transit_mcp.planning import board as boards
-from transit_mcp.planning import parking
+from transit_mcp.planning import parking, timed
 from transit_mcp.planning.access import (
     MODES,
     Access,
@@ -82,6 +92,25 @@ class TripRequestBody(BaseModel):
     to: Place
     # The page checking a trip already on screen again (it went stale or the rider moved):
     # planned the same way, but not counted as a new search in the log.
+    refresh: bool = False
+    # Leaving at, or arriving by, a time other than now (epoch seconds); at most one.
+    depart_at: int | None = None
+    arrive_by: int | None = None
+
+
+class ChainStop(Place):
+    stay_min: int | None = None       # minutes spent at a stop along the way
+
+
+class ChainBody(BaseModel):
+    """A trip with stops along the way: the start, 1-3 stops, the destination."""
+    stops: list[ChainStop] = Field(min_length=3, max_length=timed.MAX_STOPS + 2)
+    depart_at: int | None = None
+    arrive_by: int | None = None
+    # Planning the legs from ``from_leg`` on again, leaving at ``start_at`` (the rider
+    # chose another way for the leg before, or is running late).
+    from_leg: int = Field(default=0, ge=0)
+    start_at: int | None = None
     refresh: bool = False
 
 
@@ -269,18 +298,52 @@ class TripService:
             out["bikeshare"] = self.bikeshare.info()
         return out
 
-    def plan(self, origin: Point, destination: Point) -> tuple[dict, dict]:
-        """Trip options, plus the nearest stops at each end (for the search log)."""
+    def _maker(self, db, planners: list):
+        cfg = LiveSettings.from_settings(self.settings)
+
+        def make(start: datetime, live: bool) -> LivePlanner:
+            planner = LivePlanner(db, cfg=cfg, realtime=self.realtime if live else None,
+                                  agencies=self.agencies, tz=self.settings.timezone,
+                                  now=start)
+            planners.append(planner)
+            return planner
+        return make
+
+    def _finish(self, result: dict, origin: Point, dest: Point, start: int) -> None:
+        add_walk_option(result, origin, dest, LiveSettings.from_settings(self.settings),
+                        now=start)
+
+    def _when(self, epoch: int | None) -> datetime | None:
+        return datetime.fromtimestamp(epoch, ZoneInfo(self.settings.timezone)) if epoch else None
+
+    def plan(self, origin: Point, destination: Point, *, depart_at: int | None = None,
+             arrive_by: int | None = None) -> tuple[dict, dict]:
+        """Trip options (with walking the whole way when that's short), plus the nearest
+        stops at each end (for the search log)."""
+        planners: list = []
         with Database(self.settings.db_path) as db:
-            planner = LivePlanner(db, cfg=LiveSettings.from_settings(self.settings),
-                                  realtime=self.realtime, agencies=self.agencies,
-                                  tz=self.settings.timezone)
-            result = planner.plan(origin, destination)
-        ends = getattr(planner, "ends", {})
+            result = timed.leg(self._maker(db, planners), origin, destination,
+                               now=datetime.now(ZoneInfo(self.settings.timezone)),
+                               depart_at=self._when(depart_at),
+                               arrive_by=self._when(arrive_by), finish=self._finish)
+        ends = getattr(planners[0], "ends", {}) if planners else {}
         return result, {
             "origin": nearest_stops(origin, ends.get("origin", []), self.agencies),
             "destination": nearest_stops(destination, ends.get("destination", []),
                                          self.agencies)}
+
+    def plan_chain(self, points: list[Point], stays: list[int], *,
+                   depart_at: int | None = None, arrive_by: int | None = None,
+                   from_leg: int = 0, start_at: int | None = None, progress=None) -> dict:
+        """A trip through stops along the way (planning/timed.py)."""
+        planners: list = []
+        with Database(self.settings.db_path) as db:
+            return timed.chain(self._maker(db, planners), points, stays,
+                               now=datetime.now(ZoneInfo(self.settings.timezone)),
+                               depart_at=self._when(depart_at),
+                               arrive_by=self._when(arrive_by), finish=self._finish,
+                               from_leg=from_leg, start_at=self._when(start_at),
+                               progress=progress)
 
 
 # Walking the whole way is offered when it takes this long or less, and listed first when
@@ -430,29 +493,96 @@ def trip(request: Request, body: TripRequestBody) -> JSONResponse:
             log_search("outside_region")
             return JSONResponse({"options": [], "notice": "This planner covers the DC, "
                                  "Maryland and Northern Virginia region."}, status_code=422)
+    if body.depart_at and body.arrive_by:
+        return JSONResponse({"options": [], "notice": "Choose a time to leave or a time to "
+                             "arrive, not both."}, status_code=422)
     started = time.monotonic()
     try:
         result, ends = svc.plan(Point(body.from_.lat, body.from_.lon, body.from_.label),
-                                Point(body.to.lat, body.to.lon, body.to.label))
+                                Point(body.to.lat, body.to.lon, body.to.label),
+                                depart_at=body.depart_at, arrive_by=body.arrive_by)
     except Exception:  # noqa: BLE001
         log.exception("trip planning failed")
         log_search("error", latency=int((time.monotonic() - started) * 1000))
         return JSONResponse({"options": [], "notice": "Sorry — something went wrong "
                              "planning that trip. Please try again."}, status_code=500)
-    reports = getattr(request.app.state, "reports", None)
-    if reports is not None:
-        try:   # recent rider reports about these lines and stops
-            reports.attach(result["options"], hours=svc.settings.reports_show_hours)
-        except Exception:  # noqa: BLE001 - trips still work without them
-            log.exception("attaching rider reports failed")
+    _reports(request, svc, result)
     latency = int((time.monotonic() - started) * 1000)
     log_search(result.get("outcome") or ("ok" if result["options"] else "no_trips"),
                result, ends, latency)
-    add_walk_option(result, Point(body.from_.lat, body.from_.lon, body.from_.label),
-                    Point(body.to.lat, body.to.lon, body.to.label),
-                    LiveSettings.from_settings(svc.settings))
     result["search_id"] = search_id
     return JSONResponse(result)
+
+
+def _reports(request: Request, svc: TripService, result: dict) -> None:
+    """Recent rider reports about the lines and stops in these options."""
+    reports = getattr(request.app.state, "reports", None)
+    if reports is not None:
+        try:
+            reports.attach(result.get("options") or [], hours=svc.settings.reports_show_hours)
+        except Exception:  # noqa: BLE001 - trips still work without them
+            log.exception("attaching rider reports failed")
+
+
+@router.post("/api/trip/chain")
+def trip_chain(request: Request, body: ChainBody) -> Response:
+    """A trip with stops along the way. Planning it counts as one search (its legs are
+    planned together); planning the later legs again counts as a refresh."""
+    svc = _service(request)
+    again = body.refresh or body.start_at is not None
+    limiter = svc.refresh_limiter if again else svc.trip_limiter
+    if limiter.check(_ip(request)):
+        return JSONResponse({"legs": [], "notice": PLEASE_WAIT}, status_code=429)
+    if body.depart_at and body.arrive_by:
+        return JSONResponse({"legs": [], "notice": "Choose a time to leave or a time to "
+                             "arrive, not both."}, status_code=422)
+    if body.from_leg >= len(body.stops) - 1 or (body.from_leg and body.start_at is None):
+        return JSONResponse({"legs": [], "notice": "That part of the trip isn't there."},
+                            status_code=422)
+    for p in body.stops:
+        if not in_region(p.lat, p.lon):
+            return JSONResponse({"legs": [], "notice": "This planner covers the DC, "
+                                 "Maryland and Northern Virginia region."}, status_code=422)
+    points = [Point(p.lat, p.lon, p.label) for p in body.stops]
+    stays = timed.stays([p.stay_min for p in body.stops[1:-1]], len(points) - 2)
+    search_id = None if again else uuid.uuid4().hex[:12]
+    # Each leg goes to the page as soon as it is planned (a line of JSON each), then the
+    # whole trip's times: planning several legs takes a few seconds.
+    lines: queue.Queue = queue.Queue()
+
+    def leg_done(leg: dict) -> None:
+        _reports(request, svc, leg["plan"])
+        lines.put({"type": "leg", "leg": leg})
+
+    def work() -> None:
+        try:
+            result = svc.plan_chain(points, stays, depart_at=body.depart_at,
+                                    arrive_by=body.arrive_by, from_leg=body.from_leg,
+                                    start_at=body.start_at, progress=leg_done)
+            legs = result.pop("legs")
+            result["legs_meta"] = [{k: x.get(k) for k in ("index", "chosen", "ready_at",
+                                                          "spare_s")} for x in legs]
+            result["search_id"] = search_id
+            lines.put({"type": "done", **result})
+            if search_id:
+                _event(request, "trip_chain", search_id=search_id,
+                       detail={"stops": result["stops"], "timing": result["timing"]["mode"],
+                               "complete": result["complete"]})
+        except Exception:  # noqa: BLE001
+            log.exception("trip chain planning failed")
+            lines.put({"type": "error", "notice": "Sorry — something went wrong planning "
+                       "that trip. Please try again."})
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=work, name="trip-chain", daemon=True).start()
+
+    def stream():
+        while (line := lines.get()) is not None:
+            yield json.dumps(line, separators=(",", ":")) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/trip/modes")

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -36,6 +37,8 @@ SESSION_TTL_S = 90 * 86_400
 KINDS = ("hotel", "home", "attraction", "work", "other")
 EMAIL = re.compile(r"^[^\s@<>()\[\],;:\"]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 MAX_PLAN_STOPS = 100
+MAX_TRIPS = 30
+MAX_TRIP_STOPS = 3
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 USERS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -102,6 +105,18 @@ CREATE TABLE IF NOT EXISTS plan_stops (
     updated_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_plan_stops_user ON plan_stops(user_id, day);
+-- Saved trips: the start (empty: wherever the rider is), stops along the way with the
+-- time spent at each, and the destination, as JSON. Not the times: a saved trip is
+-- planned again when it's opened.
+CREATE TABLE IF NOT EXISTS saved_trips (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    trip_json   TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_trips_user ON saved_trips(user_id);
 """
 
 
@@ -128,6 +143,15 @@ class PlaceInput:
     address: str | None = None
     start_date: date | None = None
     end_date: date | None = None
+
+
+@dataclass
+class TripInput:
+    """A trip to save: ``start`` None means wherever the rider is when they open it."""
+    name: str
+    start: dict | None
+    stops: list[dict]
+    to: dict
 
 
 class PlaceError(ValueError):
@@ -298,7 +322,8 @@ class AccountStore:
         """The account, its places and its sessions."""
         with self._lock:
             for table, col in (("places", "user_id"), ("plan_stops", "user_id"),
-                               ("sessions", "user_id"), ("users", "id")):
+                               ("saved_trips", "user_id"), ("sessions", "user_id"),
+                               ("users", "id")):
                 self.conn.execute(f"DELETE FROM {table} WHERE {col} = ?", (user_id,))
             self.conn.commit()
 
@@ -365,6 +390,77 @@ class AccountStore:
         with self._lock:
             cur = self.conn.execute("DELETE FROM places WHERE id = ? AND user_id = ?",
                                     (place_id, user_id))
+            self.conn.commit()
+        return bool(cur.rowcount)
+
+    # -- saved trips -------------------------------------------------------------------
+    @staticmethod
+    def _trip(row: sqlite3.Row) -> dict:
+        return {"id": row["id"], "name": row["name"], **json.loads(row["trip_json"])}
+
+    def trips(self, user_id: int) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM saved_trips WHERE user_id = ? "
+                                     "ORDER BY updated_at DESC, id DESC", (user_id,)).fetchall()
+        return [self._trip(r) for r in rows]
+
+    @staticmethod
+    def _trip_values(trip: TripInput) -> tuple[str, str]:
+        name = " ".join((trip.name or "").split())[:80]
+        if not name:
+            raise PlaceError("Please give the trip a name.")
+        if len(trip.stops) > MAX_TRIP_STOPS:
+            raise PlaceError(f"A trip can have up to {MAX_TRIP_STOPS} stops along the way.")
+
+        def point(p: dict | None, stay: bool = False) -> dict | None:
+            if p is None:
+                return None
+            out = {"lat": round(float(p["lat"]), 6), "lon": round(float(p["lon"]), 6),
+                   "label": " ".join(str(p.get("label") or "").split())[:120] or "A place",
+                   "address": (" ".join(str(p.get("address") or "").split())[:200] or None)}
+            if stay:
+                out["stay_min"] = max(0, min(720, int(p.get("stay_min") or 0)))
+            return out
+        body = {"from": point(trip.start), "stops": [point(x, stay=True) for x in trip.stops],
+                "to": point(trip.to)}
+        return name, json.dumps(body, ensure_ascii=False)
+
+    def add_trip(self, user_id: int, trip: TripInput) -> dict:
+        name, body = self._trip_values(trip)
+        now = _utc_now()
+        with self._lock:
+            (n,) = self.conn.execute("SELECT COUNT(*) FROM saved_trips WHERE user_id = ?",
+                                     (user_id,)).fetchone()
+            if n >= MAX_TRIPS:
+                raise PlaceError(f"You can save up to {MAX_TRIPS} trips. Delete one to "
+                                 "save another.")
+            cur = self.conn.execute(
+                "INSERT INTO saved_trips (user_id, name, trip_json, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)", (user_id, name, body, now, now))
+            self.conn.commit()
+            row = self.conn.execute("SELECT * FROM saved_trips WHERE id = ?",
+                                    (cur.lastrowid,)).fetchone()
+        return self._trip(row)
+
+    def rename_trip(self, user_id: int, trip_id: int, name: str) -> dict | None:
+        name = " ".join((name or "").split())[:80]
+        if not name:
+            raise PlaceError("Please give the trip a name.")
+        with self._lock:
+            cur = self.conn.execute("UPDATE saved_trips SET name = ?, updated_at = ? "
+                                    "WHERE id = ? AND user_id = ?",
+                                    (name, _utc_now(), trip_id, user_id))
+            self.conn.commit()
+            if not cur.rowcount:
+                return None
+            row = self.conn.execute("SELECT * FROM saved_trips WHERE id = ?",
+                                    (trip_id,)).fetchone()
+        return self._trip(row)
+
+    def delete_trip(self, user_id: int, trip_id: int) -> bool:
+        with self._lock:
+            cur = self.conn.execute("DELETE FROM saved_trips WHERE id = ? AND user_id = ?",
+                                    (trip_id, user_id))
             self.conn.commit()
         return bool(cur.rowcount)
 

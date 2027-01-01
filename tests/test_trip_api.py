@@ -186,7 +186,7 @@ def client(isolated_settings, monkeypatch):
     from transit_mcp.db.database import init_db
     init_db(settings.db_path)
 
-    def fake_plan(self, origin, destination):
+    def fake_plan(self, origin, destination, **_):
         return ({"options": [{"id": "x", "legs": []}], "live_checks": 2, "outcome": "ok",
                  "origin": {"label": origin.label}},
                 {"origin": {"stop": "Farragut North", "stop_agency": "wmata", "stop_m": 250,
@@ -404,3 +404,81 @@ def test_suggestions_fall_back_to_geocoding_when_places_fails():
     assert _suggest(svc, "capital hil", None)[1] == "geocode"
     svc.places_paused_until = 0.0
     assert _suggest(svc, "capital hil", None)[1] == "places"
+
+
+# -- trips with stops along the way (POST /api/trip/chain) ------------------------------
+def _stops(n=1):
+    return ([{"lat": 38.902612, "lon": -77.036541, "label": "Start"}]
+            + [{"lat": 38.8893, "lon": -77.0502, "label": f"Stop {i}", "stay_min": 45}
+               for i in range(n)]
+            + [{"lat": 38.871048, "lon": -77.056084, "label": "Pentagon"}])
+
+
+def test_chain_streams_one_line_per_leg_then_done(client, monkeypatch):
+    from transit_mcp.chat import trip_api
+    seen = {}
+
+    def fake_chain(self, points, stays, *, progress=None, **kw):
+        seen.update(stays=stays, labels=[p.label for p in points], **kw)
+        legs = []
+        for i in range(len(points) - 1):
+            leg = {"index": i, "from": {}, "to": {}, "stay_min": stays[i] if i < len(stays) else None,
+                   "plan": {"options": [{"id": "x", "legs": []}], "outcome": "ok"},
+                   "chosen": 0, "ready_at": 100 * i, "spare_s": 60}
+            legs.append(leg)
+            progress(leg)
+        return {"legs": legs, "from_leg": kw["from_leg"], "complete": True,
+                "timing": {"mode": "depart", "at": 1}, "stops": len(stays)}
+
+    monkeypatch.setattr(trip_api.TripService, "plan_chain", fake_chain)
+    r = client.post("/api/trip/chain", json={"stops": _stops(2), "depart_at": 2_000_000_000})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(x) for x in r.text.splitlines() if x]
+    assert [x["type"] for x in lines] == ["leg", "leg", "leg", "done"]
+    done = lines[-1]
+    assert "legs" not in done and [m["ready_at"] for m in done["legs_meta"]] == [0, 100, 200]
+    assert done["complete"] and done["search_id"]
+    assert seen["stays"] == [45, 45] and seen["depart_at"] == 2_000_000_000
+    assert seen["labels"][-1] == "Pentagon"
+
+
+def test_chain_refuses_what_it_cant_plan(client, monkeypatch):
+    from transit_mcp.chat import trip_api
+    monkeypatch.setattr(trip_api.TripService, "plan_chain",
+                        lambda *a, **k: pytest.fail("should not plan"))
+    both = client.post("/api/trip/chain", json={"stops": _stops(), "depart_at": 1, "arrive_by": 2})
+    assert both.status_code == 422 and "not both" in both.json()["notice"]
+    assert client.post("/api/trip/chain", json={"stops": _stops()[:2]}).status_code == 422
+    assert client.post("/api/trip/chain", json={"stops": _stops(4)}).status_code == 422
+    far = _stops()
+    far[1] = {**far[1], "lat": 40.71, "lon": -74.0}
+    assert client.post("/api/trip/chain", json={"stops": far}).status_code == 422
+    gone = client.post("/api/trip/chain", json={"stops": _stops(), "from_leg": 5, "start_at": 1})
+    assert gone.status_code == 422
+    assert client.post("/api/trip/chain", json={"stops": _stops(), "from_leg": 1}).status_code == 422
+
+
+def test_chain_failure_ends_the_stream_with_a_notice(client, monkeypatch):
+    from transit_mcp.chat import trip_api
+
+    def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(trip_api.TripService, "plan_chain", broken)
+    r = client.post("/api/trip/chain", json={"stops": _stops()})
+    lines = [json.loads(x) for x in r.text.splitlines() if x]
+    assert lines[-1]["type"] == "error" and "boom" not in lines[-1]["notice"]
+
+
+def test_trip_passes_the_time_through(client, monkeypatch):
+    from transit_mcp.chat import trip_api
+    seen = {}
+
+    def fake_plan(self, origin, destination, **kw):
+        seen.update(kw)
+        return {"options": [], "outcome": "ok"}, {}
+
+    monkeypatch.setattr(trip_api.TripService, "plan", fake_plan)
+    assert _trip(client, arrive_by=2_000_000_000).status_code == 200
+    assert seen == {"depart_at": None, "arrive_by": 2_000_000_000}
+    assert _trip(client, depart_at=1, arrive_by=2).status_code == 422

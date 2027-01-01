@@ -340,6 +340,32 @@ def test_show_trip_from_a_saved_place_with_everyday_names(tools):
     assert tools.events[-1]["to"]["address"] == "1717 E Capitol St SE, Washington, DC"
 
 
+def test_show_trip_with_stops_and_a_time(tools):
+    tools.user = None                                          # open to signed-out riders
+    later = (datetime.now(TZ) + timedelta(days=1)).replace(hour=9, minute=30, second=0,
+                                                              microsecond=0)
+    result, is_error, _ = call(tools, "show_trip", destination="1717 E Capitol St SE",
+                               stops=[{"place": f"{MUSEUM[0]},{MUSEUM[1]}", "name": "Museum",
+                                       "stay_minutes": 90},
+                                      {"place": f"{HOTEL[0]},{HOTEL[1]}", "stay_minutes": 5000}],
+                               arrive_by=later.strftime("%Y-%m-%dT%H:%M"))
+    assert not is_error and [s["stay_minutes"] for s in result["stops"]] == [90, 720]
+    assert result["planned_for"].startswith("arrive by ") and "9:30 AM" in result["planned_for"]
+    (event,) = tools.events
+    assert event["stops"][0]["label"] == "Museum"
+    assert event["when"] == {"mode": "arrive", "at": int(later.timestamp())}
+    place = "1717 E Capitol St SE"
+    assert call(tools, "show_trip", destination=place,
+                depart_at="2020-01-01T09:00")[0]["error"] == "time_passed"
+    assert call(tools, "show_trip", destination=place, depart_at="soon")[0]["error"] == "bad_time"
+    assert call(tools, "show_trip", destination=place, depart_at="2030-01-01T09:00",
+                arrive_by="2030-01-01T10:00")[0]["error"] == "both_times"
+    assert call(tools, "show_trip", destination=place,
+                stops=[{"place": "nowhere at all", "stay_minutes": 10}]
+                )[0]["error"] == "place_not_found"
+    assert len(tools.events) == 1                              # refusals show nothing
+
+
 def test_screen_note_describes_the_trip_on_screen():
     note = trip_tools.screen_note({"from": "My hotel", "to": "Union Station", "options": 3,
                                    "selected": "leave 5:04 PM; Red Line\n" + "x" * 2000})

@@ -127,7 +127,7 @@ button, input, textarea { font: inherit; color: inherit; }
   margin: 4px 0 10px; font-size: 26px; line-height: 1.1; letter-spacing: -0.02em;
   font-weight: 750;
 }
-.fields { position: relative; display: grid; gap: 10px; }
+.fields { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .field {
   display: flex; align-items: center; gap: 12px;
   min-height: 54px; padding: 0 14px; border-radius: var(--r-control);
@@ -1339,3 +1339,155 @@ body.exploring .board-card { top: 140px; }
 }
 @keyframes pop-dock { from { opacity: 0; translate: 0 12px; } }
 @media (prefers-reduced-motion: reduce) { .maplibregl-popup.docked { animation: none; } }
+
+/* ---------- stops along the way and when to travel (app.js: "stops and times") ---------- */
+.stop-fields { display: contents; }
+/* One row each: the stop, the time there, remove. */
+.stop-field { min-height: 50px; gap: 8px; padding-right: 6px; }
+.field .dot.stop {
+  width: 20px; height: 20px; margin: 0 -3px; border-radius: 50%; background: #fff;
+  border: 2.5px solid var(--ink-2); color: var(--ink); font-size: 11.5px; font-weight: 800;
+  display: grid; place-items: center; line-height: 1;
+}
+.stop-field input { flex: 1 1 0; width: 0; padding: 10px 0; font-size: 17px; }
+.stop-remove {
+  flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-2); cursor: pointer; display: grid; place-items: center;
+}
+.stop-remove:hover { background: #fff; color: var(--ink); }
+.stay { flex: none; order: 1; display: flex; align-items: center; }
+.stay-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.stop-remove { order: 2; }
+.stay select {
+  min-height: 38px; padding: 0 8px 0 10px; border: 1.5px solid var(--rule); border-radius: 10px;
+  background: #fff; color: var(--ink); font: inherit; font-size: 16px; font-weight: 650; cursor: pointer;
+}
+.stay select:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+/* Bike, bikeshare and park & ride aren't planned for trips with stops. */
+.where.has-stops .modes { display: none; }
+/* With stops, swapping reverses the whole trip; the button sits by the destination. */
+.where.has-stops .swap { top: auto; bottom: 7px; transform: none; }
+
+.trip-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tool-chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px 0 11px;
+  border: 2px solid var(--rule); border-radius: 999px; background: #fff; color: var(--ink);
+  font: inherit; font-size: 15.5px; font-weight: 650; cursor: pointer;
+}
+.tool-chip svg { flex: none; color: var(--action); }
+.tool-chip .chev { color: var(--ink-3); }
+.tool-chip:hover { border-color: var(--action); }
+.tool-chip[hidden] { display: none; }
+.tool-chip.set, .tool-chip[aria-expanded="true"] { border-color: var(--action); background: var(--live-tint); }
+.tool-chip:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* With stops and the time panel open the form can outgrow a short panel: it scrolls then
+   (only then: place suggestions drop below the form, over the conversation). */
+.where.when-open { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.when-panel {
+  margin-top: 10px; scroll-margin-bottom: 12px; padding: 12px; border: 1.5px solid var(--rule); border-radius: var(--r-control);
+  background: #fff; box-shadow: 0 6px 18px -10px rgba(32, 36, 42, .35);
+}
+.when-panel[hidden] { display: none; }
+.when-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px;
+  border-radius: 12px; background: var(--panel-2); }
+.when-mode { position: relative; }
+.when-mode input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.when-mode span {
+  display: grid; place-items: center; min-height: 44px; padding: 0 6px; border-radius: 9px;
+  font-weight: 650; font-size: 15.5px; color: var(--ink-2); text-align: center;
+}
+.when-mode input:checked + span { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+.when-mode input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 1px; }
+.when-at { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 12px; }
+.when-at[hidden] { display: none; }
+.when-field { display: grid; gap: 4px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.when-field select, .when-field input {
+  min-height: 48px; padding: 0 10px; border: 1.5px solid var(--rule); border-radius: 10px;
+  background: #fff; color: var(--ink); font: inherit; font-size: 17px; font-weight: 600; width: 100%;
+}
+.when-field select:focus-visible, .when-field input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.when-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.when-note { flex: 1; margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.35; }
+.when-note.warn { color: var(--late); font-weight: 650; }
+
+/* The trip card's Save, next to Clear. */
+.trip-save {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  margin-left: auto; padding: 0 14px 0 10px; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--panel); color: var(--action); font: inherit; font-size: 15px; font-weight: 650;
+  cursor: pointer;
+}
+.trip-save:hover { background: var(--live-tint); }
+.trip-save:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.trip-save + .trip-clear { margin-left: 0; }
+
+/* A trip with stops: the whole trip as a timeline, places and the legs between them. */
+.chain { margin: 4px 0 12px; padding: 12px 12px 6px; border-radius: 16px; background: var(--panel-2); }
+.chain-head strong { display: block; font-size: 18px; line-height: 1.25; }
+.chain-head small { display: block; color: var(--ink-2); font-size: 14.5px; margin-top: 1px; }
+.chain.pending .chain-head strong { color: var(--ink-2); }
+.chain-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.chain-place { display: flex; gap: 12px; align-items: flex-start; }
+.cp-dot {
+  flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; background: #fff;
+  border: 3px solid var(--ink-2); display: grid; place-items: center; font-size: 12px; font-weight: 800;
+  color: var(--ink); line-height: 1;
+}
+.chain-place.start .cp-dot { background: #2D6CDF; border-color: #fff; box-shadow: 0 0 0 2px #2D6CDF; }
+.chain-place.end .cp-dot { background: var(--stripe); border-color: #fff; border-radius: 6px; box-shadow: 0 0 0 2px var(--stripe); }
+.cp-text { min-width: 0; display: flex; flex-direction: column; padding-bottom: 2px; }
+.cp-name { font-weight: 700; font-size: 16.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.cp-time { font-size: 15px; color: var(--ink-2); }
+.cp-extra { font-size: 14.5px; color: var(--ink-2); }
+.chain .warn { color: var(--late); font-weight: 650; }
+.chain-leg button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin: 2px 0;
+  padding: 4px 10px 4px 0; border: 0; border-radius: 12px; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.chain-leg button:disabled { cursor: default; }
+.chain-leg button:not(:disabled):hover { background: rgba(255,255,255,.6); }
+.chain-leg button:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.chain-leg.active button { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+.cl-line { flex: none; align-self: stretch; width: 24px; position: relative; }
+.cl-line::before { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 4px;
+  margin-left: -2px; border-radius: 2px; background: var(--ink-3); opacity: .45; }
+.chain-leg.active .cl-line::before { background: var(--action); opacity: 1; }
+.cl-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cl-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.cl-min { font-size: 15px; color: var(--ink-2); font-weight: 600; }
+.cl-wait { color: var(--ink-3); font-size: 15px; animation: modes-pulse 1.4s ease-in-out infinite; }
+.cl-go { flex: none; font-size: 14px; font-weight: 700; color: var(--action); }
+.chain-leg.active .cl-go { color: var(--ink-2); }
+.chain .notice { margin: 8px 0 6px; }
+.leg-note { margin: 0 2px 8px; font-size: 15.5px; color: var(--ink-2); }
+.leg-note strong { color: var(--ink); }
+.detail .leg-note { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .cl-wait { animation: none; } }
+
+/* Numbered pins for the stops on the map. */
+.stop-pin {
+  width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid var(--ink);
+  display: grid; place-items: center; font: 800 13px/1 var(--font); color: var(--ink);
+  box-shadow: 0 3px 8px rgba(0,0,0,.3);
+}
+
+/* Saved trips in My places. */
+.trip-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px;
+  border-radius: 16px; background: #fff; border: 2px solid var(--rule); }
+.trip-text { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; }
+.trip-text small { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.trip-rename { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.trip-rename input { flex: 1 1 180px; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--rule);
+  border-radius: 10px; font: inherit; font-size: 16px; }
+
+@media (max-width: 720px) {
+  .tool-chip { min-height: 40px; font-size: 14.5px; }
+  .when-mode span { font-size: 14.5px; }
+  .chain-head strong { font-size: 16.5px; }
+  .cp-name { font-size: 15.5px; }
+  .cp-time, .cp-extra, .cl-min { font-size: 14px; }
+  .stay select { max-width: 118px; min-height: 36px; padding: 0 2px 0 8px; font-size: 14.5px; }
+  .stop-field { gap: 6px; padding-left: 12px; }
+}

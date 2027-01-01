@@ -309,7 +309,7 @@ sign-in only). It signs in with HTTP domain verification: the public key is serv
 | `transfers_at(place, day?, time?)` | Other systems within walking distance + whether the connection works then |
 | `how_to_pay(agency)` | Payment methods, where to buy, app, SmarTrip/contactless, transfers |
 | `geocode_address(query, limit?)` | Where an address, hotel or landmark is: the step before planning a trip, so the LLM can confirm the place |
-| `plan_trip(origin, destination, depart_at?)` | Real trip options for the 3 hours after a time (default now), with walking, waits and live times when leaving now; takes addresses, places, stations or "lat,lon" |
+| `plan_trip(origin, destination, depart_at?, arrive_by?, stops?)` | Real trip options for the 3 hours after a time (default now), or arriving by a time, with walking, waits and live times when leaving now; with `stops` (up to 3, each with minutes spent there) it times each leg of the trip; takes addresses, places, stations or "lat,lon" |
 | `plan_connection(origin, destination, when?)` | Systems per leg, transfer hub, days it works, fares — via the configured engine; takes addresses too |
 | `get_rider_reports(station?, line?, days?)` | Recent unverified reports from riders on the site (delays, crowding, elevators, tips) |
 | `estimate_trip_cost(origin, destination, when?, rider_category?)` | Per-leg fares and total |

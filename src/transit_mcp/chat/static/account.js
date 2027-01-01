@@ -15,6 +15,9 @@ let editing = null;          // the place being edited, or a draft {name, lat, l
 let afterSignIn = null;      // a place to save once signed in
 let confirmDelete = null;    // place id waiting for "Delete" to be pressed again
 let planAfterSignIn = false; // "Plan my trip" was pressed while signed out
+let tripDraft = null;         // a trip being saved (from the trip card's Save button)
+let tripAfterSignIn = null;   // a trip to save once signed in
+let renaming = null;          // the saved trip being renamed
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
@@ -35,6 +38,7 @@ function publish() {
 function setAccount(data) {
   Object.assign(acct, { enabled: data.enabled ?? acct.enabled, signed_in: !!data.signed_in,
     email: data.email || "", places: data.places || [], plan: data.plan || [],
+    trips: data.trips || [], max_trips: data.max_trips || acct.max_trips || 30,
     max_places: data.max_places || acct.max_places });
   publish();
 }
@@ -49,6 +53,7 @@ function render() {
   if (view === "signin") return renderSignin();
   if (view === "code") return renderCode();
   if (view === "form") return renderForm();
+  if (view === "trip") return renderTripForm();
   return renderList();
 }
 
@@ -58,7 +63,8 @@ const INTRO = `<p class="acct-intro">Save your hotel and the places you want to 
 function signedIn(data) {
   setAccount(data);
   if (planAfterSignIn) return startPlanning();
-  if (afterSignIn) { editing = afterSignIn; afterSignIn = null; view = "form"; }
+  if (tripAfterSignIn) { tripDraft = tripAfterSignIn; tripAfterSignIn = null; view = "trip"; }
+  else if (afterSignIn) { editing = afterSignIn; afterSignIn = null; view = "form"; }
   else view = "list";
   render();
 }
@@ -72,7 +78,9 @@ function startPlanning() {
 function renderSignin() {
   const intro = planAfterSignIn
     ? `<p class="acct-intro"><strong>Sign in to plan your trip.</strong> The assistant saves your places and your plan to your account, so you'll find them on any device.</p>`
-    : INTRO;
+    : tripAfterSignIn
+      ? `<p class="acct-intro"><strong>Sign in to save this trip.</strong> Open it from My places when it's time to go, on any device, and it's planned from then with live times.</p>`
+      : INTRO;
   body.innerHTML = `${intro}
     <form class="acct-form" id="emailForm" novalidate>
       <label for="acctEmail">Your email</label>
@@ -154,6 +162,7 @@ function renderList() {
     ${acct.places.length ? "" : `<p class="acct-intro">Add your hotel (with your check-in and check-out dates) and the attractions you want to visit. They'll appear as buttons under "Where to?" and as pins on the map.</p>`}
     ${current.length ? `<ul class="place-list">${current.map(({ p, s }) => placeRow(p, s)).join("")}</ul>` : ""}
     ${past.length ? `<h3 class="acct-sub">Past stays and visits</h3><ul class="place-list">${past.map(({ p, s }) => placeRow(p, s)).join("")}</ul>` : ""}
+    ${tripsSection()}
     ${planSection()}
     <p class="acct-status" id="acctStatus" role="status" aria-live="polite"></p>
     <div class="acct-foot">
@@ -174,6 +183,7 @@ function renderList() {
     view = "signin"; render();
   });
   $("planWithBot")?.addEventListener("click", () => { close(true); window.dmvChat?.planner(); });
+  wireTrips();
   body.querySelectorAll(".plan-stop [data-stop]").forEach((b) => b.addEventListener("click", () => removeStop(+b.dataset.stop)));
   $("deleteAccount").addEventListener("click", async () => {
     if (confirmDelete !== "account") { confirmDelete = "account"; renderList(); $("deleteAccount").focus(); return; }
@@ -182,6 +192,112 @@ function renderList() {
       confirmDelete = null; setAccount(data); view = "signin"; render(); status(data.message, true);
     } catch (err) { status(err.message); }
   });
+}
+
+// ------------------------------------------------------------------ saved trips
+// Trips the rider saved from a trip card: the start, stops (with the time at each) and
+// destination. "Plan it now" plans it from that moment, with live times.
+function stayWords(m) {
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hr`;
+}
+function tripRoute(t) {
+  const from = t.from ? t.from.label : "Where you are";
+  const via = (t.stops || []).map((x) => `${x.label} (${stayWords(x.stay_min || 0)})`);
+  return [from, ...via, t.to.label].join(" → ");
+}
+function tripRow(t) {
+  const deleting = confirmDelete === `trip${t.id}`;
+  if (renaming === t.id) {
+    return `<li class="trip-row" data-trip="${t.id}"><form class="trip-rename" data-trip="${t.id}" novalidate>
+      <label for="tripName${t.id}" class="visually-hidden">Trip name</label>
+      <input id="tripName${t.id}" maxlength="80" value="${esc(t.name)}" />
+      <button class="btn small primary" type="submit">Save</button>
+      <button class="btn small quiet" type="button" data-act="cancel">Cancel</button></form></li>`;
+  }
+  return `<li class="trip-row" data-trip="${t.id}">
+    <div class="trip-text"><span class="place-name">${esc(t.name)}</span><small>${esc(tripRoute(t))}</small></div>
+    <div class="place-actions">
+      <button class="btn small primary" type="button" data-act="plan" aria-label="Plan ${esc(t.name)} now">Plan it now</button>
+      <button class="btn small quiet" type="button" data-act="rename" aria-label="Rename ${esc(t.name)}">Rename</button>
+      <button class="btn small quiet${deleting ? " danger" : ""}" type="button" data-act="delete" aria-label="${deleting ? "Press again to delete" : "Remove"} ${esc(t.name)}">${deleting ? "Delete?" : "Remove"}</button>
+    </div></li>`;
+}
+function tripsSection() {
+  const trips = acct.trips || [];
+  return `<h3 class="acct-sub">Saved trips</h3>
+    ${trips.length ? `<ul class="place-list trip-list">${trips.map(tripRow).join("")}</ul>`
+      : `<p class="acct-fine">Plan a trip (with stops along the way if you like), then press Save on its card. Open it here when it's time to go: it's planned from that moment, with live times.</p>`}`;
+}
+function wireTrips() {
+  body.querySelectorAll(".trip-row").forEach((row) => row.addEventListener("click", (e) => {
+    const act = e.target.closest("button")?.dataset.act;
+    const t = (acct.trips || []).find((x) => x.id === +row.dataset.trip);
+    if (!act || !t) return;
+    if (act === "plan") { close(true); window.dmvTrip?.load(t); }
+    if (act === "rename") { renaming = t.id; confirmDelete = null; renderList(); $(`tripName${t.id}`)?.select(); }
+    if (act === "cancel") { renaming = null; renderList(); }
+    if (act === "delete") removeTrip(t);
+  }));
+  body.querySelectorAll(".trip-rename").forEach((f) => f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = +f.dataset.trip;
+    try {
+      const data = await api(`/api/account/trips/${id}`, { method: "PUT", body: JSON.stringify({ name: f.querySelector("input").value }) });
+      acct.trips = data.trips; renaming = null; renderList(); status("Trip renamed.", true);
+    } catch (err) { status(err.message); }
+  }));
+}
+async function removeTrip(t) {
+  const key = `trip${t.id}`;
+  if (confirmDelete !== key) {
+    confirmDelete = key; renderList();
+    body.querySelector(`.trip-row[data-trip="${t.id}"] [data-act="delete"]`)?.focus();
+    return;
+  }
+  try {
+    const data = await api(`/api/account/trips/${t.id}`, { method: "DELETE" });
+    confirmDelete = null; acct.trips = data.trips; renderList(); status(`Removed ${t.name}.`, true);
+  } catch (err) { status(err.message); }
+}
+
+// "Save" on a trip card: name it, then it's in Saved trips.
+function renderTripForm() {
+  const t = tripDraft;
+  if (!t) { view = "list"; return renderList(); }
+  body.innerHTML = `
+    <form class="acct-form" id="tripForm" novalidate>
+      <h3 class="acct-sub">Save this trip</h3>
+      <p class="acct-fine">${esc(tripRoute(t))}</p>
+      <label for="tripSaveName">Name</label>
+      <input id="tripSaveName" maxlength="80" required value="${esc(t.name)}" />
+      <p class="acct-fine">It's saved without times: open it from My places when you want to go, and it's planned from then, with live times. ${t.from ? "" : "It starts from wherever you are then."}</p>
+      <p class="acct-status" id="acctStatus" role="status" aria-live="polite"></p>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Save trip</button>
+        <button class="btn quiet" type="button" id="tripCancel">Cancel</button>
+      </div>
+    </form>`;
+  $("tripCancel").addEventListener("click", () => { tripDraft = null; close(); });
+  $("tripForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("tripSaveName").value.trim();
+    if (!name) { status("Please give the trip a name."); $("tripSaveName").focus(); return; }
+    try {
+      const data = await api("/api/account/trips", { method: "POST", body: JSON.stringify({ ...tripDraft, name }) });
+      acct.trips = data.trips; tripDraft = null;
+      track("trip_saved", { detail: { stops: (data.trip.stops || []).length } });
+      view = "list"; renderList();
+      status(`Saved "${data.trip.name}". Open it here when it's time to go.`, true);
+    } catch (err) { status(err.message); }
+  });
+  $("tripSaveName").focus();
+  $("tripSaveName").select();
+}
+
+function saveTrip(draft) {
+  if (acct.signed_in) { tripDraft = draft; open("trip"); }
+  else { tripAfterSignIn = draft; open(view === "code" ? "code" : "signin"); }
 }
 
 // The trip plan, day by day (built by chatting with the assistant).
@@ -407,6 +523,6 @@ async function refresh() {
   } catch (_) { /* keep what's shown */ }
 }
 
-window.dmvAccount = { open, close, savePlace, refresh, signedIn: () => acct.signed_in, status: placeStatus };
+window.dmvAccount = { open, close, savePlace, saveTrip, refresh, signedIn: () => acct.signed_in, status: placeStatus };
 
 api("/api/account").then(setAccount).catch(() => publish());
