@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.dmvtransit.app",
+      "sha256_cert_fingerprints": [
+        "C4:74:AD:B8:CF:79:7F:6B:9C:55:FC:E0:99:E4:DC:FD:9D:D8:56:0D:98:C2:EC:21:C2:C0:7B:97:4E:62:20:FF"
+      ]
+    }
+  }
+]

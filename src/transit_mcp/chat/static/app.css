@@ -1,7 +1,10 @@
 /* DMV Transit - map-first trip planner.
    Palette from the D.C. Transit streetcar livery (1956-73): turquoise body, mint-cream
    band, white roof, orange pinstripe; brand green and cream from the logo. */
+/* One light design: browsers that darken pages on their own (Samsung Internet, Chrome's
+   auto dark) leave it alone. */
 :root {
+  color-scheme: only light;
   --ground: #E7EEE6;        /* map ground and page */
   --panel: #FAFBF6;         /* roof white */
   --panel-2: #E6EFE4;       /* mint-cream band: quiet fills */
