@@ -151,6 +151,9 @@ function renderModes() {
   const row = $("modeRow");
   if (!row) return;
   row.querySelectorAll(".mode-chip").forEach((b) => b.setAttribute("aria-pressed", String(state.modes.has(b.dataset.mode))));
+  const n = state.modes.size, btn = $("optionsBtn");   // highlighted while any are on
+  btn.classList.toggle("set", n > 0);
+  if (n) btn.setAttribute("aria-label", `Trip options, ${n} on`); else btn.removeAttribute("aria-label");
 }
 $("modeRow")?.querySelectorAll(".mode-chip").forEach((b) => {
   b.querySelector(".mode-icon").innerHTML = ICONS[MODES[b.dataset.mode].icon];
@@ -1099,22 +1102,6 @@ function loadTrip(trip) {
 }
 window.dmvTrip = { goTo, startFrom, show, screen, clear: clearTrip, load: loadTrip };
 
-function renderQuick() {
-  const box = $("quickPlaces");
-  const picks = sortPlaces(state.saved).filter(({ s }) => s.active).slice(0, 10);
-  box.hidden = !picks.length;
-  box.innerHTML = picks.length ? `<span class="quick-label" id="quickLabel">Your places</span>
-    <div class="quick-row" role="group" aria-labelledby="quickLabel">${picks.map(({ p, s }) => `
-      <button class="quick-chip kind-${esc(p.kind)}" type="button" data-id="${p.id}" aria-label="Go to ${esc(p.name)}${s.badge ? `, ${esc(s.badge)}` : ""}">
-        ${KIND[p.kind]?.icon || ""}<span>${esc(p.name)}</span>${s.badge ? `<small>${esc(s.badge)}</small>` : ""}</button>`).join("")}</div>` : "";
-  box.querySelectorAll(".quick-chip").forEach((b) => b.addEventListener("click", () => {
-    const p = state.saved.find((x) => x.id === +b.dataset.id);
-    if (!p) return;
-    track("saved_place_used", { detail: { field: "to", kind: p.kind, from: "quick" } });
-    goTo(savedPoint(p));
-  }));
-}
-
 function drawSaved() {
   if (!map) return;
   savedMarkers.forEach((m) => m.remove()); savedMarkers = [];
@@ -1168,7 +1155,7 @@ window.addEventListener("dmv:places", (e) => {
   state.saved = e.detail.places || [];
   state.accounts = Boolean(e.detail.enabled || e.detail.signedIn);
   addSaveButton(block);
-  renderQuick(); drawSaved();
+  drawSaved();
   if (state.plan && state.view === "list") render();
 });
 
@@ -1370,6 +1357,7 @@ function renderStops({ focus = null } = {}) {
   $("addStop").hidden = state.stops.length >= MAX_STOPS;
   $("addStopText").textContent = state.stops.length ? "Add another stop" : "Add stop";
   $("whereForm").classList.toggle("has-stops", state.stops.length > 0);
+  if (state.stops.length) setOptionsOpen(false);   // not planned for trips with stops
   if (focus != null) stopInputs()[focus]?.focus();
 }
 
@@ -1444,7 +1432,7 @@ function showWhenAt() {
     : "Trips that get you there by this time, leaving as late as they can.";
 }
 function setWhenOpen(open) {
-  if (open) fillWhen();
+  if (open) { fillWhen(); setOptionsOpen(false); }
   if (open && isPhone()) { setMin(false, { focus: false }); setTall(true); }   // room for it
   whenPanel.hidden = !open;
   whenPanel.closest(".where").classList.toggle("when-open", open);
@@ -1454,9 +1442,29 @@ function setWhenOpen(open) {
   requestAnimationFrame(() => whenPanel.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 whenBtn.addEventListener("click", () => setWhenOpen(whenPanel.hidden));
-// Typing a place: the suggestions need the room, and the time waits.
+// Typing a place: the suggestions need the room, and the time and trip options wait.
 document.addEventListener("focusin", (e) => {
-  if (!whenPanel.hidden && e.target.matches?.("#fromInput, #toInput, .stop-input")) setWhenOpen(false);
+  if (!e.target.matches?.("#fromInput, #toInput, .stop-input")) return;
+  if (!whenPanel.hidden) setWhenOpen(false);
+  setOptionsOpen(false);
+});
+
+// ---- trip options: also show trips by the rider's bike, Capital Bikeshare, or a drive to
+// park & ride (the choices are kept; renderModes shows how many are on).
+function setOptionsOpen(open) {
+  const optionsPanel = $("modeRow"), optionsBtn = $("optionsBtn");
+  if (open === !optionsPanel.hidden) return;
+  if (open) { setWhenOpen(false); if (isPhone()) { setMin(false, { focus: false }); setTall(true); } }
+  optionsPanel.hidden = !open;
+  optionsPanel.closest(".where").classList.toggle("options-open", open);
+  optionsBtn.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  optionsPanel.querySelector(".mode-chip").focus({ preventScroll: true });
+  requestAnimationFrame(() => optionsPanel.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+}
+$("optionsBtn").addEventListener("click", () => setOptionsOpen($("modeRow").hidden));
+$("modeRow").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.stopPropagation(); setOptionsOpen(false); $("optionsBtn").focus(); }
 });
 whenPanel.addEventListener("change", (e) => { if (e.target.name === "whenMode") showWhenAt(); });
 whenPanel.addEventListener("keydown", (e) => {

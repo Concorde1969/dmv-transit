@@ -432,9 +432,8 @@ details.trace summary { cursor: pointer; }
 .account-btn svg { color: var(--brand); }
 .ask-btn[hidden] { display: none; }
 /* Other ways to travel: the rider's own bike, Capital Bikeshare, a drive to park & ride. */
-.modes { margin-top: 10px; }
 .modes-label { display: block; font-size: 14px; font-weight: 650; color: var(--ink-2); margin: 0 0 6px 2px; }
-.modes-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
+.modes-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .mode-chip {
   flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px;
   padding: 0 14px 0 11px; border-radius: 999px; border: 2px solid var(--rule); background: #fff;
@@ -463,21 +462,6 @@ details.trace summary { cursor: pointer; }
 @keyframes modes-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .modes-status svg { animation: none; } }
 
-.quick { margin-top: 10px; }
-.quick[hidden] { display: none; }
-.quick-label { display: block; font-size: 14px; font-weight: 650; color: var(--ink-2); margin: 0 0 6px 2px; }
-.quick-row {
-  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin;
-}
-.quick-chip {
-  flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 48px;
-  padding: 0 14px 0 12px; border-radius: 999px; border: 2px solid var(--rule); background: #fff;
-  font-weight: 650; font-size: 16px; cursor: pointer; max-width: 260px;
-}
-.quick-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quick-chip svg { color: var(--k); flex: none; }
-.quick-chip small { font-size: 13px; font-weight: 650; color: var(--k); white-space: nowrap; }
-.quick-chip:hover { border-color: var(--k); }
 
 .suggest li.saved { display: grid; grid-template-columns: 26px 1fr; column-gap: 8px; align-items: center; }
 .suggest li.saved small { grid-column: 2; margin-top: 0; }
@@ -1061,10 +1045,8 @@ body.exploring .st3d-card { top: 140px; }
   .field .dot { width: 12px; height: 12px; }
   .swap { width: 36px; height: 36px; }
   .fields .swap { right: 46px; }
-  .modes { margin-top: 8px; }
   .modes-label { font-size: 13px; margin-bottom: 4px; }
-  .modes-row { gap: 6px; padding-bottom: 2px; scrollbar-width: none; }
-  .modes-row::-webkit-scrollbar { display: none; }
+  .modes-row { gap: 6px; }
   .mode-chip { min-height: 38px; padding: 0 12px 0 9px; font-size: 14.5px; gap: 6px; }
 
   .thread { padding: 10px 12px 4px; }
@@ -1106,11 +1088,8 @@ body.exploring .st3d-card { top: 140px; }
   .menu-list { top: calc(56px + env(safe-area-inset-top, 0px)); padding: 4px; border-radius: 16px; }
   .menu-list button { min-height: 44px; gap: 12px; padding: 0 14px; font-size: 15.5px; }
   .menu-list svg { width: 20px; height: 20px; }
-  /* With trips or answers showing, the list gets the room: the chips keep their place
-     without their label, and the fine print folds to one line (the full disclaimer shows
-     before the first search and in About this site). */
-  .panel.started .modes-label { display: none; }
-  .panel.started .modes { margin-top: 6px; }
+  /* With trips or answers showing, the list gets the room: the fine print folds to one
+     line (the full disclaimer shows before the first search and in About this site). */
   .panel.started .fine-mid { display: none; }
   .panel.started .fine strong::after { content: " \00b7"; font-weight: 400; }
   .panel.started .fine { padding-top: 2px; }
@@ -1136,15 +1115,6 @@ body.exploring .st3d-card { top: 140px; }
   /* Signed in: "Your places" and the trip-mode chips take turns in one row's space. Before
      a trip, the places (they pick where to); once a trip shows, the chips (they change it).
      Saved places still lead the suggestions when a field is tapped. */
-  .quick { margin-top: 8px; }
-  .quick-label { font-size: 13px; margin-bottom: 4px; }
-  .quick-row { gap: 6px; padding-bottom: 2px; scrollbar-width: none; }
-  .quick-row::-webkit-scrollbar { display: none; }
-  .quick-chip { min-height: 40px; padding: 0 12px 0 10px; gap: 6px; font-size: 15px; max-width: 210px; }
-  .quick-chip svg { width: 18px; height: 18px; }
-  .quick-chip small { font-size: 12px; }
-  .where:not(.planned) .quick:not([hidden]) ~ .modes { display: none; }
-  .where.planned .quick { display: none; }
 }
 
 /* ---------- phones: logo and Menu at the top; the tall sheet rises to meet them ---------- */
@@ -1197,10 +1167,8 @@ body.exploring .st3d-card { top: 140px; }
 
   .ask-btn { font-size: 14.5px; }
   .menu-list button { font-size: 14.5px; min-height: 42px; }
-  .modes-label, .quick-label { font-size: 12px; }
+  .modes-label { font-size: 12px; }
   .mode-chip { font-size: 13.5px; min-height: 36px; }
-  .quick-chip { font-size: 14px; min-height: 38px; }
-  .quick-chip small { font-size: 11.5px; }
   .suggest li { font-size: 14.5px; }
   .suggest li small { font-size: 12px; }
   .welcome .hello { font-size: 15.5px; }
@@ -1382,7 +1350,7 @@ body.exploring .board-card { top: 140px; }
 }
 .stay select:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* Bike, bikeshare and park & ride aren't planned for trips with stops. */
-.where.has-stops .modes { display: none; }
+.where.has-stops #optionsBtn, .where.has-stops .modes { display: none; }
 /* With stops, swapping reverses the whole trip; the button sits by the destination. */
 .where.has-stops .swap { top: auto; bottom: 7px; transform: none; }
 
@@ -1401,7 +1369,7 @@ body.exploring .board-card { top: 140px; }
 
 /* With stops and the time panel open the form can outgrow a short panel: it scrolls then
    (only then: place suggestions drop below the form, over the conversation). */
-.where.when-open { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.where.when-open, .where.options-open { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .when-panel {
   margin-top: 10px; scroll-margin-bottom: 12px; padding: 12px; border: 1.5px solid var(--rule); border-radius: var(--r-control);
   background: #fff; box-shadow: 0 6px 18px -10px rgba(32, 36, 42, .35);
@@ -1501,7 +1469,10 @@ body.exploring .board-card { top: 140px; }
   border-radius: 10px; font: inherit; font-size: 16px; }
 
 @media (max-width: 720px) {
-  .tool-chip { min-height: 40px; font-size: 14.5px; }
+  /* Add stop, Leave now and Trip options on one line: tighter, without the arrows. */
+  .trip-tools { gap: 6px; }
+  .tool-chip { min-height: 40px; font-size: 14px; padding: 0 8px 0 6px; gap: 4px; }
+  .tool-chip .chev { display: none; }
   .when-mode span { font-size: 14.5px; }
   .chain-head strong { font-size: 16.5px; }
   .cp-name { font-size: 15.5px; }
