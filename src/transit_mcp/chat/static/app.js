@@ -381,7 +381,9 @@ function openFromPeek(tall = false) {
   const trip = state.plan?.options?.[state.selected];
   setMin(false, { focus: !trip });
   if (tall) setTall(true);
-  if (!trip) toInput.focus();            // "Where to?": straight to the search
+  // Opened at the usual height: straight to the search. Opened at full height (swiped up,
+  // or it was full height before): it just opens, without the keyboard.
+  if (!trip && !panel.classList.contains("tall")) toInput.focus();
 }
 // A tap (or Enter or Space) opens the panel; dragging the bar up does too (a long drag,
 // tall).
