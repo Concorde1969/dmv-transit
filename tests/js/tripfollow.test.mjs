@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTracker, LIMITS } from "../../src/transit_mcp/chat/static/tripfollow.js";
-import { at, fix, oneRide, transfer, T0 } from "./triphelp.mjs";
+import { at, closeTransfer, fix, loopRide, oneRide, transfer, T0 } from "./triphelp.mjs";
 
 test("walking toward the stop counts down distance", () => {
   const { legs, destination } = oneRide();
@@ -79,7 +79,10 @@ test("ride without calls uses board and alight", () => {
   const { legs, destination } = oneRide({ calls: false });
   const tr = createTracker(legs, destination);
   tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
-  assert.equal(tr.update({ fix: null, now: T0 + 100 }).phase, "approaching");   // by time: on board
+  const on = tr.update({ fix: null, now: T0 + 100 });                 // by time: on board, 4 stops
+  assert.equal(on.phase, "riding"); assert.equal(on.nextStop, null); assert.equal(on.stopsLeft, null);
+  const near = tr.update({ fix: null, now: T0 + 370 });               // under 2 min from getting off
+  assert.equal(near.phase, "approaching"); assert.equal(near.nextStop.name, "Stop 4");
   const p = tr.update({ fix: null, now: T0 + 480 });
   assert.equal(p.phase, "alighting"); assert.equal(p.nextStop, null);
 });
@@ -177,4 +180,103 @@ test("on the second ride, the first ride's status is gone", () => {
   tr.update({ fix: fix(at(1600), T0 + 240), now: T0 + 240 });
   const w = tr.update({ fix: fix(at(1600, 150), T0 + 300), now: T0 + 300 });
   assert.equal(w.leg, 2); assert.equal(w.boarding, null);                 // the OR hasn't left
+});
+
+// -- one bad fix, loops, close stops, transfers across the street (final review) --------------
+
+test("waiting at a stop with close stops: one fix toward the next stop doesn't board", () => {
+  const { legs, destination } = oneRide({ spacing: 150 });
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 90), now: T0 - 90 });
+  const p = tr.update({ fix: fix(at(55), T0 - 60, 30), now: T0 - 60 });
+  assert.equal(p.phase, "waiting"); assert.equal(p.stopIndex, 0);
+  const later = tr.update({ fix: fix(at(0), T0 + 420), now: T0 + 420 });   // still there, 7 min on
+  assert.notEqual(later.boarding, "boarded");
+});
+
+test("one fix a stop early doesn't say get off", () => {
+  const { legs, destination } = oneRide({ spacing: 200 });
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: fix(at(600), T0 + 362), now: T0 + 362 });              // at stop 3
+  const p = tr.update({ fix: fix(at(710), T0 + 370, 40), now: T0 + 370 }); // one fix 110 m ahead
+  assert.equal(p.phase, "approaching");
+  const q = tr.update({ fix: fix(at(795), T0 + 375), now: T0 + 375 });    // a second fix agrees
+  assert.equal(q.phase, "alighting");
+});
+
+test("the same fix fed twice doesn't count as two", () => {
+  const { legs, destination } = oneRide({ spacing: 200 });
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: fix(at(600), T0 + 362), now: T0 + 362 });
+  const f = fix(at(710), T0 + 370, 40);
+  tr.update({ fix: f, now: T0 + 370 });
+  assert.equal(tr.update({ fix: f, now: T0 + 372 }).phase, "approaching");
+});
+
+test("a loop route: a fix near the way back doesn't skip ahead", () => {
+  const { legs, destination } = loopRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  const p = tr.update({ fix: fix(at(300, 80), T0 + 130), now: T0 + 130 });
+  assert.equal(p.leg, 1); assert.ok(p.stopIndex <= 1, `stopIndex ${p.stopIndex}`);
+  const q = tr.update({ fix: fix(at(310, 0), T0 + 135), now: T0 + 135 });
+  assert.equal(q.phase, "riding"); assert.equal(q.stopIndex, 1);
+});
+
+test("a transfer across the street: on to the next ride, and it asks about that one", () => {
+  const { legs, destination } = closeTransfer();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: fix(at(800), T0 + 120), now: T0 + 120 });
+  assert.equal(tr.update({ fix: fix(at(1600), T0 + 240), now: T0 + 240 }).phase, "alighting");
+  const w = tr.update({ fix: fix(at(1600, 50), T0 + 300), now: T0 + 300 });   // at the next stop
+  assert.equal(w.leg, 3); assert.equal(w.phase, "waiting");
+  const gone = tr.update({ fix: fix(at(1600), T0 + 900), now: T0 + 900 });     // back where they got off, the 79 long gone
+  assert.equal(gone.boardingLeg, 3); assert.notEqual(gone.boarding, "boarded");
+});
+
+test("standing where you got off after the connection left: the status is about the next ride", () => {
+  const { legs, destination } = closeTransfer();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: fix(at(800), T0 + 120), now: T0 + 120 });
+  tr.update({ fix: fix(at(1600), T0 + 240), now: T0 + 240 });
+  const p = tr.update({ fix: fix(at(1600), T0 + 900), now: T0 + 900 });        // never crossed
+  assert.equal(p.boardingLeg, 3); assert.equal(p.boarding, "missed");
+});
+
+test("a bus moved 4 min earlier while you wait: asks first, missed only 3 min later", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(10), T0 - 300), now: T0 - 300 });
+  const ride = legs[1];
+  ride.calls.forEach((c) => { c.time -= 240; });
+  ride.board.expected -= 240; ride.alight.expected -= 240;
+  assert.equal(tr.update({ fix: fix(at(10), T0 - 60), now: T0 - 60 }).boarding, "unsure");
+  assert.equal(tr.update({ fix: fix(at(10), T0 + 130), now: T0 + 130 }).boarding, "missed");
+});
+
+test("a bus without live times, still waiting after it was due: asks, never says missed", () => {
+  const { legs, destination } = oneRide({ live: false });
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(10), T0 - 60), now: T0 - 60 });
+  assert.equal(tr.update({ fix: fix(at(10), T0 + 400), now: T0 + 400 }).boarding, "unsure");
+});
+
+test("boardingLeg names the ride the status is about", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  assert.equal(tr.update({ fix: fix(at(-300), T0 - 300), now: T0 - 300 }).boardingLeg, 1);
+});
+
+test("started mid-ride with no fix yet: no question until GPS has had a minute", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  assert.equal(tr.update({ fix: null, now: T0 + 130 }).boarding, null);
+  assert.equal(tr.update({ fix: fix(at(810), T0 + 135), now: T0 + 135 }).boarding, "boarded");
+  const tr2 = createTracker(legs, destination);
+  tr2.update({ fix: null, now: T0 + 130 });
+  assert.equal(tr2.update({ fix: null, now: T0 + 190 }).boarding, "unsure");      // underground
 });

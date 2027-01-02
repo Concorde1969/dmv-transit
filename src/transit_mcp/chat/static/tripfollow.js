@@ -4,7 +4,11 @@
 //
 // GPS leads while there's a trusted fix. With none for NO_FIX_S (tunnels, underground
 // stations), progress goes by the ride's stop times (`calls`, from the planner, moved by
-// live delays in app.js). Progress never moves backward, except by the rider's own Back.
+// live delays in app.js). Progress never moves backward.
+//
+// One stray fix mustn't move the rider ahead: a stop only counts if the ride could be there
+// by now (its time is at most AHEAD_S away), nothing past the first stop counts before the
+// ride leaves, and a stop reached well before its time needs a second fix to agree.
 //
 // Once a ride has left, `boarding` says whether the rider made it: "boarded" (GPS moving
 // along it, or they said Yes), "missed" (clearly not on it), or "unsure" (app.js asks "Did
@@ -18,7 +22,12 @@ export const LIMITS = {
   ARRIVE_M: 40,        // this close to a walk's end: arrived there
   AT_STOP_M: 100,      // on a ride: this close to a stop is at it (platforms are long)
   MISSED_FAR_M: 400,   // after it leaves: this far from the boarding stop, off the line
-  MISSED_STAY_S: 180,  // ... or still at the stop this long after it left
+  MISSED_STAY_S: 180,  // ... or still at the stop this long after it left (live times only)
+  AHEAD_S: 240,        // a fix can't put the rider at a stop due more than this far ahead
+  EARLY_S: 90,         // a stop reached sooner than this before its time needs two fixes
+  DEPART_SLACK_S: 60,  // before the ride leaves (less this), the rider is at its first stop
+  NEAR_S: 120,         // a ride without its stops: "get off soon" this long before the end
+  NEAR_M: 600,         // ... or this close to where they get off
 };
 
 export function metersBetween(a, b) {
@@ -48,8 +57,12 @@ const rank = (p) => p.leg * 10000 + (p.arrived ? 9999 : p.stop + 1);
 
 export function createTracker(legs, destination) {
   let best = { leg: 0, stop: legs[0]?.mode === "ride" ? 0 : -1 };
-  let lastFix = null, startedAt = null;
+  let lastFix = null, lastRaw = null, startedAt = null;
   const onBoard = new Set(), confirmed = new Set(), missed = new Set();   // by leg index
+  // Each ride's departure as last seen, and when a live update moved it (an early bus has
+  // only "left" from the moment the rider could know).
+  const dep = new Map(), depMovedAt = new Map();
+  legs.forEach((l, i) => { if (l.mode === "ride") dep.set(i, stopsOf(l)[0].time); });
 
   const legEnd = (i) => {
     const leg = legs[i];
@@ -59,23 +72,28 @@ export function createTracker(legs, destination) {
   };
   const nextRide = (i) => legs.slice(i + 1).find((l) => l.mode === "ride");
 
+  // How close counts as at a stop: AT_STOP_M, or half the way from the stop before.
+  const atStop = (stops, j) => Math.min(LIMITS.AT_STOP_M,
+    j > 0 ? metersBetween(stops[j - 1], stops[j]) / 2 : LIMITS.AT_STOP_M);
+
   // The last stop passed on a ride, from a fix: the nearest part of its line of stops at or
-  // after `from`, if within SNAP_M; a stop counts once within AT_STOP_M of it.
-  function snap(f, stops, from) {
-    if (from >= stops.length - 1) {
-      return metersBetween(f, stops[stops.length - 1]) <= LIMITS.AT_STOP_M ? stops.length - 1 : null;
-    }
+  // after `from` that the ride could have reached by `now`, if within SNAP_M; a stop counts
+  // once the fix is at it. Before the ride leaves, only its first stop.
+  function snap(f, stops, from, now) {
+    const last = stops.length - 1;
+    if (from >= last) return metersBetween(f, stops[last]) <= atStop(stops, last) ? last : null;
     let seg = -1, d = Infinity;
-    for (let j = from; j < stops.length - 1; j++) {
+    for (let j = from; j < last && stops[j].time <= now + LIMITS.AHEAD_S; j++) {
       const dj = toSegment(f, stops[j], stops[j + 1]);
       if (dj < d) { d = dj; seg = j; }
     }
-    if (d > LIMITS.SNAP_M) return null;
-    return metersBetween(f, stops[seg + 1]) <= LIMITS.AT_STOP_M ? seg + 1 : seg;
+    if (seg < 0 || d > LIMITS.SNAP_M) return null;
+    const k = metersBetween(f, stops[seg + 1]) <= atStop(stops, seg + 1) ? seg + 1 : seg;
+    return now < stops[0].time - LIMITS.DEPART_SLACK_S ? Math.min(k, 0) : k;
   }
 
   // Where a trusted fix puts the rider, searching forward from where they've got to.
-  function gpsPosition(f) {
+  function gpsPosition(f, now) {
     let onWalk = null;
     for (let i = best.leg; i < legs.length; i++) {
       const leg = legs[i];
@@ -88,7 +106,10 @@ export function createTracker(legs, destination) {
         continue;
       }
       const stops = stopsOf(leg), from = i === best.leg ? Math.max(0, best.stop) : 0;
-      const k = snap(f, stops, from);
+      const k = snap(f, stops, from, now);
+      // Off and already at the next stop (across the street): on to the walk after it.
+      if (k === stops.length - 1 && legs[i + 1] && legs[i + 1].mode !== "ride"
+          && metersBetween(f, legEnd(i + 1)) <= LIMITS.ARRIVE_M) continue;
       // A later ride only counts once it's under way: its first stop is reached by the walk.
       if (k != null && (i === best.leg || k > 0)) return { leg: i, stop: k };
       // Off at the last stop and away from it: on the walk after it.
@@ -114,10 +135,16 @@ export function createTracker(legs, destination) {
     return pos;
   }
 
-  // Made it, missed it, or unsure, for the ride the rider is on or walking to, once it's left.
-  function boardingOf(now) {
-    const r = legs[best.leg].mode === "ride" ? best.leg
-      : best.arrived ? -1 : legs.findIndex((l, i) => i > best.leg && l.mode === "ride");
+  // The ride the rider is on, or walking to (once off a ride, the next one).
+  function currentRide() {
+    if (best.arrived) return -1;
+    const leg = legs[best.leg];
+    if (leg.mode === "ride" && best.stop < stopsOf(leg).length - 1) return best.leg;
+    return legs.findIndex((l, i) => i > best.leg && l.mode === "ride");
+  }
+
+  // Made it, missed it, or unsure, for that ride, once it's left.
+  function boardingOf(r, now, source) {
     if (r < 0) return null;
     const stops = stopsOf(legs[r]);
     if (now < stops[0].time) return null;
@@ -128,15 +155,22 @@ export function createTracker(legs, destination) {
       let offLine = Infinity;
       for (let j = 0; j + 1 < stops.length; j++) offLine = Math.min(offLine, toSegment(lastFix, stops[j], stops[j + 1]));
       if (fromStop > LIMITS.MISSED_FAR_M && offLine > LIMITS.SNAP_M) missed.add(r);
-      if (fromStop <= LIMITS.SNAP_M && now - stops[0].time >= LIMITS.MISSED_STAY_S
+      // Still at the stop well after it left. Only with live times: a bus running on its
+      // timetable alone may simply be late, so that's a question, not "missed".
+      const left = Math.max(stops[0].time, depMovedAt.get(r) ?? -Infinity);
+      if (legs[r].live && fromStop <= LIMITS.SNAP_M && now - left >= LIMITS.MISSED_STAY_S
           && stops[1].time <= now) missed.add(r);
     }
-    return missed.has(r) ? "missed" : "unsure";
+    if (missed.has(r)) return "missed";
+    // No fix yet and GPS hasn't had its minute (trip mode just started): not known yet.
+    return fresh || source === "time" ? "unsure" : null;
   }
 
   function progress(now, source) {
+    const r = currentRide();
     const leg = legs[best.leg], p = { leg: best.leg, stopIndex: -1, stopsLeft: null, nextStop: null,
-      metersLeft: null, secondsLeft: null, source, boarding: boardingOf(now) };
+      metersLeft: null, secondsLeft: null, source, boarding: boardingOf(r, now, source),
+      boardingLeg: r < 0 ? null : r };
     if (leg.mode !== "ride") {
       p.phase = best.arrived ? "arrived" : "walking";
       if (lastFix && !best.arrived) p.metersLeft = Math.round(metersBetween(lastFix, legEnd(best.leg)));
@@ -151,17 +185,37 @@ export function createTracker(legs, destination) {
       : k === last - 1 ? "approaching" : "riding";
     if (lastFix) p.metersLeft = Math.round(metersBetween(lastFix, stops[last]));
     p.secondsLeft = Math.round((p.phase === "waiting" ? stops[0].time : stops[last].time) - now);
+    // A ride without its stops listed: the stops in between aren't known, so it's "riding"
+    // until it's nearly there (not "get off at the next stop" from the start).
+    if (!(leg.calls?.length >= 2) && (leg.stops ?? 1) > 1 && p.phase === "approaching") {
+      const near = p.secondsLeft <= LIMITS.NEAR_S
+        || (lastFix && now - lastFix.t < LIMITS.FIX_AGE_S && p.metersLeft <= LIMITS.NEAR_M);
+      p.stopsLeft = null;
+      if (!near) { p.phase = "riding"; p.nextStop = null; }
+    }
     return p;
   }
 
   return {
     update({ fix, now }) {
       if (startedAt == null) startedAt = now;
-      if (fix && fix.accuracy <= LIMITS.ACCURACY_M && now - fix.t < LIMITS.FIX_AGE_S) {
+      dep.forEach((t, i) => {
+        const now0 = stopsOf(legs[i])[0].time;
+        if (now0 !== t) { dep.set(i, now0); depMovedAt.set(i, now); }
+      });
+      const isNew = fix && !(lastFix && fix.t === lastFix.t && fix.lat === lastFix.lat && fix.lon === lastFix.lon);
+      if (isNew && fix.accuracy <= LIMITS.ACCURACY_M && now - fix.t < LIMITS.FIX_AGE_S) {
         lastFix = fix;
-        const pos = gpsPosition(fix);
-        if (pos && legs[pos.leg].mode === "ride" && pos.stop >= 1) onBoard.add(pos.leg);
-        if (pos && rank(pos) > rank(best)) best = pos;
+        const pos = gpsPosition(fix, now);
+        // A stop reached well before its time needs the fix before to agree.
+        const early = pos && legs[pos.leg].mode === "ride" && pos.stop >= 1
+          && now < stopsOf(legs[pos.leg])[pos.stop].time - LIMITS.EARLY_S;
+        const agreed = !early || (lastRaw && rank(lastRaw) >= rank(pos));
+        lastRaw = pos;
+        if (pos && agreed) {
+          if (legs[pos.leg].mode === "ride" && pos.stop >= 1) onBoard.add(pos.leg);
+          if (rank(pos) > rank(best)) best = pos;
+        }
       }
       const since = now - (lastFix ? lastFix.t : startedAt);
       const source = since >= LIMITS.NO_FIX_S ? "time" : "gps";
@@ -174,10 +228,6 @@ export function createTracker(legs, destination) {
     // The rider said Yes, they made it: carry on by time until GPS agrees.
     confirmBoarded(legIndex) {
       confirmed.add(legIndex); missed.delete(legIndex);
-    },
-    // The rider's own Back: start this leg again (the tracker moves on once they're past it).
-    reset(legIndex) {
-      best = { leg: legIndex, stop: legs[legIndex]?.mode === "ride" ? 0 : -1 };
     },
   };
 }

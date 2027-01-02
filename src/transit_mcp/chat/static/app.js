@@ -9,6 +9,7 @@ import { ago, reportItem } from "/static/reports.js";
 import { announce, append, pin } from "/static/thread.js";
 import { track } from "/static/track.js";
 import { buzzFor } from "/static/tripbuzz.js";
+import { askFor, holdFor, liveLine, released } from "/static/tripcard.js";
 import { createTracker } from "/static/tripfollow.js";
 
 const maplibregl = ML.default || ML;
@@ -37,7 +38,7 @@ const state = {
 let map, youMarker, destMarker, liveTimer, savedMarkers = [], savedPopup;
 // Following a trip on the map, step by step (see "follow on the map" below).
 const journey = { on: false, opt: null, i: 0, steps: [], feats: [], watch: null, me: null,
-  tracker: null, seen: null, hold: null, free: false, lastFix: null, timer: null, wake: null,
+  tracker: null, seen: null, hold: null, target: 0, free: false, lastFix: null, timer: null, wake: null,
   said: "", answered: new Map(), cancelled: new Set() };
 let stepPins = [];
 
@@ -2169,6 +2170,9 @@ async function replan(reason, here = null, { fromHere = false } = {}) {
   const was = plan.options?.[state.selected];
   try {
     const from = fromHere ? here || await locate() : card.ends.from || here || await locate();
+    if (fromHere) {                           // from now on this trip starts where they are
+      card.ends.from = null; state.from = null; fromInput.value = "My location";
+    }
     const r = await fetch("/api/trip", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ from, to: card.ends.to, refresh: true, ...whenBody() }),
@@ -2362,12 +2366,14 @@ function emphasize(leg) {
 }
 
 function startJourney(i = 0) {
+  if (journey.on) return stepTo(i);          // a step pin tapped while following
   const opt = state.plan?.options?.[state.selected];
   if (!opt || !map) return;
+  clearInterval(journey.timer);
   journey.on = true; journey.opt = opt;
   journey.steps = tripSteps(opt); journey.feats = optionFeatures(opt).feats;
   journey.tracker = createTracker(opt.legs, state.plan.destination);
-  journey.seen = new Set(); journey.hold = i ? i : null; journey.free = Boolean(i);
+  journey.seen = new Set(); journey.hold = i ? holdFor(i, 0) : null; journey.free = Boolean(i); journey.target = 0;
   journey.said = ""; journey.answered = new Map(); journey.cancelled = new Set();
   $("journey").hidden = false;
   document.body.classList.add("following");
@@ -2437,12 +2443,11 @@ function endJourney({ restore = true } = {}) {
   }
 }
 
-// The rider's own Back and Next: that step stays on screen until the trip has moved past
-// it. Back also tells the tracker to start that step again.
+// The rider's own Back and Next: that step stays on screen until the trip is past both it
+// and where the trip was when they tapped (tripcard.js). Where they are doesn't change.
 function stepTo(i) {
   i = Math.max(0, Math.min(i, journey.steps.length - 1));
-  if (i < journey.i && journey.steps[i].leg != null) journey.tracker?.reset(journey.steps[i].leg);
-  journey.hold = i; journey.free = true;
+  journey.hold = holdFor(i, journey.target); journey.free = true;
   showStep(i);
   followTick();
 }
@@ -2460,8 +2465,9 @@ document.addEventListener("keydown", (e) => {
 // While following, the rider's position (it never leaves the phone) and the clock move the
 // card along the trip (tripfollow.js), with one line saying the next move. The phone buzzes
 // the stop before getting off and at it (tripbuzz.js). If it isn't clear the rider made a
-// ride, it asks; it never plans a new trip until they say No or tap Find a new trip.
-const WALK_MPS = 1.25;
+// ride, it asks; it never plans a new trip until they say No or tap Find a new trip. The
+// words and the card's rules are in tripcard.js.
+const CARD = { label: routeLabel, clock, isRail };
 
 // Follows the position straight away: no permission check first (in the Android app the
 // check says "prompt" even when location is on), so the phone asks if it needs to.
@@ -2502,49 +2508,19 @@ document.addEventListener("visibilitychange", () => {
   if (journey.on && !document.hidden) { keepAwake(); followTick(); }
 });
 
-// The ride the rider is on or walking to.
-function rideAt(legIdx) {
-  const legs = journey.opt.legs;
-  if (legs[legIdx]?.mode === "ride") return legIdx;
-  return legs.findIndex((l, i) => i > legIdx && l.mode === "ride");
-}
-const vehicle = (leg) => (isRail(leg) ? "train" : leg.route_type === "ferry" ? "ferry" : "bus");
-const inMin = (s) => (s < 60 ? "now" : `in ${Math.max(1, Math.round(s / 60))} min`);
-
-function liveLine(p) {
-  const legs = journey.opt.legs;
-  const r = rideAt(p.leg), ride = r >= 0 ? legs[r] : null;
-  switch (p.phase) {
-    case "arrived": return "You've arrived.";
-    case "walking": {
-      const walk = p.metersLeft != null ? `${Math.max(1, Math.round(p.metersLeft / WALK_MPS / 60))} min walk.` : "";
-      const leaves = ride && p.secondsLeft != null && p.secondsLeft >= 0
-        ? `The ${routeLabel(ride)} leaves ${inMin(p.secondsLeft)}.` : "";
-      return [walk, leaves].filter(Boolean).join(" ");
-    }
-    case "waiting": return p.secondsLeft < 60 ? "Leaves now." : `Arrives in ${Math.max(1, Math.round(p.secondsLeft / 60))} min.`;
-    case "riding": return `${p.stopsLeft === 1 ? "1 stop" : `${p.stopsLeft} stops`} to go. Next: ${p.nextStop.name}.`;
-    case "approaching": return `Get off at the next stop: ${p.nextStop.name}.`;
-    case "alighting": {
-      const next = legs.findIndex((l, i) => i > p.leg && l.mode === "ride");
-      return next < 0 ? "Get off here." : `Get off here. Then the ${routeLabel(legs[next])} at ${clock(legs[next].board.expected)}.`;
-    }
-  }
-  return "";
-}
-
 // Runs on each position fix and every 5 s.
 function followTick() {
   if (!journey.on || !journey.tracker) return;
   const p = journey.tracker.update({ fix: journey.lastFix, now: nowS() });
   const target = p.phase === "arrived" ? journey.steps.length - 1
     : Math.max(0, journey.steps.findIndex((s) => s.leg === p.leg));
-  if (journey.hold != null && target > journey.hold) { journey.hold = null; journey.free = false; }
+  journey.target = target;
+  if (journey.hold && released(journey.hold, target)) { journey.hold = null; journey.free = false; }
   if (journey.hold == null && target !== journey.i) {
     showStep(target, { fit: !journey.lastFix, auto: true });
     if (journey.lastFix && !journey.free) followCamera();
   }
-  const line = liveLine(p);
+  const line = liveLine(p, journey.opt.legs, CARD);
   const live = $("journeyLive");
   live.hidden = !line;
   if (live.textContent !== line) live.textContent = line;
@@ -2558,21 +2534,12 @@ function followTick() {
   $("followMe").hidden = !(journey.free && journey.lastFix);
 }
 
-// "Did you make the train?" when it isn't clear; "Find a new trip" once it's clear they
-// didn't (they said No, GPS shows it, or the ride is cancelled).
+// The question, or the offer of a new trip (tripcard.js).
 function askOrOffer(p) {
-  const legs = journey.opt.legs, r = rideAt(p.leg), ride = r >= 0 ? legs[r] : null;
-  const answer = journey.answered.get(r);
-  let ask = false, offer = "";
-  if (ride && p.boarding !== "boarded") {
-    if (journey.cancelled.has(ride.trip_id)) offer = `The ${routeLabel(ride)} is cancelled.`;
-    else if (answer === "no") offer = "Let's find the next way to go from here.";
-    else if (p.boarding === "missed") offer = `You missed the ${routeLabel(ride)}.`;
-    else if (p.boarding === "unsure") ask = true;
-  }
+  const { ask, leg, offer } = askFor(p, journey.opt.legs, journey, CARD);
   const askBox = $("journeyAsk");
-  if (ask) $("journeyAskQ").textContent = `Did you make the ${vehicle(ride)}?`;
-  if (askBox.hidden === ask) { askBox.hidden = !ask; askBox.dataset.leg = String(r); sizeSheet(); }
+  if (ask) { $("journeyAskQ").textContent = ask; askBox.dataset.leg = String(leg); }
+  if (askBox.hidden === Boolean(ask)) { askBox.hidden = !ask; sizeSheet(); }
   $("journeyNewText").textContent = offer;
   const newBox = $("journeyNewBox");
   if (newBox.hidden === Boolean(offer)) { newBox.hidden = !offer; sizeSheet(); }
@@ -2602,7 +2569,7 @@ $("journeyNew").addEventListener("click", () => {
   replan("missed", here, { fromHere: true });
 });
 $("followMe").addEventListener("click", () => {
-  journey.free = false; journey.hold = null;
+  journey.free = false; journey.hold = null;   // back to where they are
   $("followMe").hidden = true;
   followCamera();
   followTick();

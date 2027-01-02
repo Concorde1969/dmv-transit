@@ -42,3 +42,11 @@ test("manual back holds and no repeat buzz", () => {
 test("the patterns", () => {
   assert.deepEqual(BUZZ, { approaching: [200, 100, 200], alighting: [400, 150, 400], ask: [200] });
 });
+
+test("the get-off buzzes still come while the question is unanswered", () => {
+  const seen = new Set();
+  assert.deepEqual(buzzFor(p(1, "riding", "unsure"), seen), [200]);
+  assert.deepEqual(buzzFor(p(1, "approaching", "unsure"), seen), [200, 100, 200]);
+  assert.deepEqual(buzzFor(p(1, "alighting", "unsure"), seen), [400, 150, 400]);
+  assert.equal(buzzFor(p(1, "alighting", "unsure"), seen), null);
+});
