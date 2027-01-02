@@ -1,0 +1,104 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTracker, LIMITS } from "../../src/transit_mcp/chat/static/tripfollow.js";
+import { at, fix, oneRide, transfer, T0 } from "./triphelp.mjs";
+
+test("walking toward the stop counts down distance", () => {
+  const { legs, destination } = oneRide();
+  const p = createTracker(legs, destination).update({ fix: fix(at(-300), T0 - 300), now: T0 - 300 });
+  assert.equal(p.leg, 0); assert.equal(p.phase, "walking"); assert.equal(p.source, "gps");
+  assert.ok(Math.abs(p.metersLeft - 300) <= 5, `metersLeft ${p.metersLeft}`);
+  assert.equal(p.secondsLeft, 300);                     // until the bus leaves
+  assert.equal(p.boarding, null);
+});
+
+test("within 40 m of the stop: waiting", () => {
+  const { legs, destination } = oneRide();
+  const p = createTracker(legs, destination).update({ fix: fix(at(-30), T0 - 90), now: T0 - 90 });
+  assert.equal(p.leg, 1); assert.equal(p.phase, "waiting"); assert.equal(p.secondsLeft, 90);
+});
+
+test("gps along the ride: riding with stops to go", () => {
+  const { legs, destination } = oneRide();
+  const p = createTracker(legs, destination).update({ fix: fix(at(1620), T0 + 250), now: T0 + 250 });
+  assert.equal(p.leg, 1); assert.equal(p.phase, "riding");
+  assert.equal(p.stopIndex, 2); assert.equal(p.stopsLeft, 2); assert.equal(p.nextStop.name, "Stop 3");
+});
+
+test("next stop is the alighting stop: approaching", () => {
+  const { legs, destination } = oneRide();
+  const p = createTracker(legs, destination).update({ fix: fix(at(2420), T0 + 370), now: T0 + 370 });
+  assert.equal(p.phase, "approaching"); assert.equal(p.stopsLeft, 1); assert.equal(p.nextStop.name, "Stop 4");
+});
+
+test("at the alighting stop: alighting, then the next walk leg is walking", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  assert.equal(tr.update({ fix: fix(at(3190), T0 + 480), now: T0 + 480 }).phase, "alighting");
+  const p = tr.update({ fix: fix(at(3200, 120), T0 + 540), now: T0 + 540 });
+  assert.equal(p.leg, 2); assert.equal(p.phase, "walking");
+  assert.ok(Math.abs(p.metersLeft - 180) <= 5);
+});
+
+test("underground: no fix for 60 s goes by time", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(810), T0 + 125), now: T0 + 125 });            // at stop 1
+  const still = tr.update({ fix: null, now: T0 + 125 + LIMITS.NO_FIX_S - 1 });
+  assert.equal(still.source, "gps"); assert.equal(still.stopIndex, 1);
+  const p = tr.update({ fix: null, now: T0 + 370 });                    // past stop 3's time
+  assert.equal(p.source, "time"); assert.equal(p.stopIndex, 3); assert.equal(p.phase, "approaching");
+});
+
+test("gps back never moves backward", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: null, now: T0 + 370 });                              // by time: stop 3
+  const p = tr.update({ fix: fix(at(1600), T0 + 375), now: T0 + 375 });  // a fix near stop 2
+  assert.equal(p.stopIndex, 3); assert.equal(p.source, "gps");
+});
+
+test("accuracy 75 m counts", () => {
+  const { legs, destination } = oneRide();
+  const rough = createTracker(legs, destination).update({ fix: fix(at(1620), T0 + 250, 75.1), now: T0 + 250 });
+  assert.equal(rough.leg, 0);                                           // ignored: still walking
+  const ok = createTracker(legs, destination).update({ fix: fix(at(1620), T0 + 250, 75), now: T0 + 250 });
+  assert.equal(ok.stopIndex, 2);
+});
+
+test("30 s old fix is ignored", () => {
+  const { legs, destination } = oneRide();
+  const old = createTracker(legs, destination).update({ fix: fix(at(1620), T0 + 220), now: T0 + 250 });
+  assert.equal(old.leg, 0);
+  const fresh = createTracker(legs, destination).update({ fix: fix(at(1620), T0 + 221), now: T0 + 250 });
+  assert.equal(fresh.stopIndex, 2);
+});
+
+test("ride without calls uses board and alight", () => {
+  const { legs, destination } = oneRide({ calls: false });
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  assert.equal(tr.update({ fix: null, now: T0 + 100 }).phase, "approaching");   // by time: on board
+  const p = tr.update({ fix: null, now: T0 + 480 });
+  assert.equal(p.phase, "alighting"); assert.equal(p.nextStop, null);
+});
+
+test("a transfer: off the first ride, walk, then the second", () => {
+  const { legs, destination } = transfer();
+  const tr = createTracker(legs, destination);
+  assert.equal(tr.update({ fix: fix(at(1600), T0 + 240), now: T0 + 240 }).phase, "alighting");
+  const w = tr.update({ fix: fix(at(1600, 150), T0 + 300), now: T0 + 300 });
+  assert.equal(w.leg, 2); assert.equal(w.phase, "walking"); assert.equal(w.secondsLeft, 300);
+  const b = tr.update({ fix: fix(at(1600, 280), T0 + 360), now: T0 + 360 });
+  assert.equal(b.leg, 3); assert.equal(b.phase, "waiting");
+});
+
+test("arrived at the destination", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(3200), T0 + 480), now: T0 + 480 });
+  tr.update({ fix: fix(at(3200, 120), T0 + 540), now: T0 + 540 });
+  const p = tr.update({ fix: fix(at(3200, 280), T0 + 700), now: T0 + 700 });
+  assert.equal(p.leg, 2); assert.equal(p.phase, "arrived");
+});
