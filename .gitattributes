@@ -11,3 +11,10 @@ deploy/Caddyfile text eol=lf
 
 # PowerShell deploy scripts run on Windows.
 *.ps1 text eol=crlf
+
+# Android app (android/): gradlew runs on any OS; the Bubblewrap settings file must keep its
+# exact bytes, or its checksum in manifest-checksum.txt stops matching and the build offers to
+# regenerate the project (undoing LauncherActivity's changes).
+android/gradlew text eol=lf
+android/twa-manifest.json -text
+android/manifest-checksum.txt -text

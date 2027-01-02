@@ -1,0 +1,58 @@
+{
+  "packageId": "com.dmvtransit.app",
+  "host": "dmvtransit.com",
+  "name": "DMV Transit",
+  "launcherName": "DMV Transit",
+  "display": "standalone",
+  "themeColor": "#064F30",
+  "themeColorDark": "#000000",
+  "navigationColor": "#000000",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#E7EEE6",
+  "enableNotifications": false,
+  "startUrl": "/?source=app",
+  "iconUrl": "https://dmvtransit.com/static/brand/icon-512.png",
+  "maskableIconUrl": "https://dmvtransit.com/static/brand/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "dmvtransit.keystore",
+    "alias": "dmvtransit"
+  },
+  "appVersionName": "1",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Explore the map",
+      "shortName": "Explore",
+      "url": "https://dmvtransit.com/?explore=1",
+      "chosenIconUrl": "https://dmvtransit.com/static/brand/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://dmvtransit.com/static/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://dmvtransit.com/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1"
+}
