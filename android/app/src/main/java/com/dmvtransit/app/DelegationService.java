@@ -11,6 +11,8 @@ public class DelegationService extends
         super.onCreate();
 
         
+            // First: answers the permission check without the library's blocked screen.
+            registerExtraCommandHandler(new LocationPermissionCheck());
             registerExtraCommandHandler(new LocationDelegationExtraCommandHandler());
         
     }

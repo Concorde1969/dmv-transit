@@ -16,8 +16,17 @@ can reset the upload key, but it takes days.
 `createTwaLauncher()` to open the app in Chrome when it's installed. Samsung Internet (the
 default browser on Galaxy phones) darkens web pages itself in dark mode, and a site can't turn
 that off; it leaves the map light under dark panels. `AndroidManifest.xml` has a matching
-`<queries>` entry for `com.android.chrome`. `bubblewrap update` regenerates both files from
-templates and **drops this change**, so put it back after any update (see the last section).
+`<queries>` entry for `com.android.chrome`.
+
+**Hand change: location.** Three parts, all needed for "Use my location":
+- `AndroidManifest.xml`: the `DelegationService` is always enabled and exported. Bubblewrap
+  ties it to `enableNotifications` (off), but Chrome asks it for the app's location.
+- `LocationPermissionCheck.java` (registered first in `DelegationService.java`) answers
+  Chrome's permission check from Android's settings. The location library opens a screen to
+  ask instead, and Android 14+ blocks that while Chrome is on screen, so the check never ends.
+- `LauncherActivity.java` asks for location once, at first launch, before opening the site
+  (the one moment the app is allowed to ask). After that, Android's settings decide. `bubblewrap update` regenerates both files from
+templates and **drops these changes**, so put them back after any update (see the last section).
 
 ## 1. Play developer account (you)
 
@@ -125,6 +134,6 @@ integrity) to that file too and deploy. Without it, the Play version shows a bro
 
 Site changes need nothing. For a new app build (new icon, name or Android setting): edit
 `android/twa-manifest.json` and raise `appVersionCode` (Play refuses a code it has seen), run
-`bubblewrap update --skipVersionUpgrade` in `android/`, put back the Chrome change in
-`LauncherActivity.java` and `AndroidManifest.xml` (compare with `git diff`), then build with
+`bubblewrap update --skipVersionUpgrade` in `android/`, put back the Chrome and location changes in
+`LauncherActivity.java`, `DelegationService.java` and `AndroidManifest.xml` (compare with `git diff`), then build with
 `deploy\android\build.ps1` and upload the new `.aab`.

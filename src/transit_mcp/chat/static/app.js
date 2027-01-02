@@ -272,8 +272,8 @@ function applyPadding() {
   if (!map) return;
   const el = cover(), box = el.getBoundingClientRect();
   const pad = isPhone()
-    // Below the floating logo (with room for a pin), which sits under the status bar.
-    ? { top: Math.round(document.querySelector(".brand").getBoundingClientRect().bottom) + 44,
+    // Below the bar across the top (with room for a pin), which sits under the status bar.
+    ? { top: Math.round(document.querySelector(".topbar").getBoundingClientRect().bottom) + 44,
         bottom: Math.round(innerHeight - box.top) + 20, left: 24, right: 64 }   // the zoom buttons
     : el.id === "peek"
       ? { top: 80, bottom: Math.round(innerHeight - box.top) + 30, left: 40, right: 80 }
@@ -300,6 +300,7 @@ function setTall(tall) {
 // it settles at the nearest stop: the bar at the bottom, the usual height, or tall (a
 // flick carries on in its direction). A tap on the handle still toggles tall.
 let drag = null, dragged = false;
+const TOP_BAR = 62;   // the bar across the top on phones ends here (app.css): the sheet stops under it
 sheetToggle.addEventListener("click", () => {
   if (dragged) { dragged = false; return; }
   setTall(!panel.classList.contains("tall"));
@@ -315,7 +316,7 @@ sheetToggle.addEventListener("pointermove", (e) => {
   if (!drag.moved && Math.abs(dy) < 6) return;
   drag.moved = true;
   panel.classList.add("dragging");
-  panel.style.height = `${Math.max(56, Math.min(innerHeight, drag.h - dy))}px`;
+  panel.style.height = `${Math.max(56, Math.min(innerHeight - TOP_BAR, drag.h - dy))}px`;
 });
 function endDrag(e) {
   if (!drag) return;
@@ -329,7 +330,7 @@ function endDrag(e) {
   panel.classList.remove("dragging");
   panel.style.height = "";
   const exploring = document.body.classList.contains("exploring");
-  const stops = [["min", 0], ["normal", innerHeight * (exploring ? 0.36 : 0.58)], ["tall", innerHeight]];   // app.css, phones
+  const stops = [["min", 0], ["normal", innerHeight * (exploring ? 0.36 : 0.58)], ["tall", innerHeight - TOP_BAR]];   // app.css, phones
   const [name] = stops.reduce((best, s) => (Math.abs(s[1] - aim) < Math.abs(best[1] - aim) ? s : best));
   if (name !== "tall") document.activeElement?.blur?.();   // the keyboard goes too
   if (name === "min") { setTall(false); setMin(true, { focus: false }); return; }
@@ -365,9 +366,8 @@ function openFromPeek(tall = false) {
   if (tall) setTall(true);
   if (!trip) toInput.focus();            // "Where to?": straight to the search
 }
-// Pressing and dragging the bar up opens the panel (a long drag, tall). On a phone that's
-// the only way with a finger, so a tap doesn't open it by accident; elsewhere a click
-// does, and the keyboard (Enter or Space) always does.
+// A tap (or Enter or Space) opens the panel; dragging the bar up does too (a long drag,
+// tall).
 let peekFrom = null, peekSwiped = false;
 peek.addEventListener("pointerdown", (e) => { peekFrom = e.clientY; });
 peek.addEventListener("pointerup", (e) => {
@@ -377,7 +377,6 @@ peek.addEventListener("pointerup", (e) => {
 });
 peek.addEventListener("click", (e) => {
   if (peekSwiped) return;
-  if (isPhone() && e.detail > 0) return;  // a tap on a phone: drag it up instead
   openFromPeek();
 });
 
@@ -395,6 +394,9 @@ function updatePeek() {
 }
 
 for (const el of [panel, peek, $("journey")]) new ResizeObserver(sizeSheet).observe(el);
+// The sheet and the bar slide (app.css): place the map's buttons again once they've landed.
+panel.addEventListener("transitionend", (e) => { if (e.target === panel) sizeSheet(); });
+peek.addEventListener("animationend", sizeSheet);
 window.dmvPanel = {
   // An answer to read: the panel comes back, tall on a phone.
   expand: () => { setMin(false, { focus: false }); if (isPhone()) setTall(true); },
@@ -779,8 +781,18 @@ function showSuggestions(field, items, credit = "") {
     `<li role="option" id="sg${i}" aria-selected="false"${it.saved ? ` class="saved kind-${esc(it.saved.kind)}"` : ""}>${it.saved ? `<span class="sg-icon">${KIND[it.saved.kind]?.icon || ""}</span>` : ""}${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</li>`).join("")
     + (credit && items.length ? `<li class="credit-line" role="presentation">Results from ${esc(credit)}</li>` : "");
   suggest.hidden = !items.length;
+  placeSuggestions(field);
   field.setAttribute("aria-expanded", String(!!items.length));
   [...suggest.children].slice(0, items.length).forEach((li, i) => li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(i); }));
+}
+
+// The list opens right under the field being typed in (From, a stop, or Where to), not at
+// the foot of the form, where it would land below Your places and the modes.
+function placeSuggestions(field) {
+  const box = field.closest(".field") || field, form = suggest.offsetParent;
+  if (!form) return;
+  const top = box.getBoundingClientRect().bottom - form.getBoundingClientRect().top + form.scrollTop;
+  suggest.style.top = `${Math.round(top + 4)}px`;
 }
 
 function hideSuggestions() {
@@ -942,11 +954,14 @@ document.addEventListener("focusout", () => {
 function fitKeyboard() {
   const vv = window.visualViewport, root = document.documentElement.style;
   if (!vv || !document.body.classList.contains("fullscreen")) {
-    root.removeProperty("--vvh"); root.removeProperty("--vvt");
+    root.removeProperty("--vvh"); root.removeProperty("--vvt"); root.removeProperty("--kb");
     return;
   }
   root.setProperty("--vvh", `${Math.round(vv.height)}px`);
   root.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
+  // How much of the page the keyboard covers: the sheet stays anchored to the bottom and
+  // rises by this much, so it slides (a switch to top-anchored can't be animated).
+  root.setProperty("--kb", `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
 }
 window.visualViewport?.addEventListener("resize", fitKeyboard);
 window.visualViewport?.addEventListener("scroll", fitKeyboard);

@@ -15,6 +15,8 @@
  */
 package com.dmvtransit.app;
 
+import android.Manifest;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -46,9 +48,38 @@ public class LauncherActivity
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
+        if (askingForLocation) {
+            getSharedPreferences("dmvtransit", MODE_PRIVATE).edit()
+                    .putBoolean("asked_location", true).apply();
+            requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQUEST);
+        }
     }
 
     private static final String CHROME = "com.android.chrome";
+    private static final int LOCATION_REQUEST = 1;
+    private boolean askingForLocation;
+
+    /**
+     * Asks for location once, at first launch, before opening the site: Chrome can't ask
+     * through the app later (Android blocks the app's prompt while Chrome is on screen;
+     * see LocationPermissionCheck). After that, Android's settings decide.
+     */
+    @Override
+    protected boolean shouldLaunchImmediately() {
+        SharedPreferences prefs = getSharedPreferences("dmvtransit", MODE_PRIVATE);
+        askingForLocation = !prefs.getBoolean("asked_location", false)
+                && !LocationPermissionCheck.isGranted(this);
+        return !askingForLocation;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == LOCATION_REQUEST) {
+            launchTwa();
+        }
+    }
 
     /**
      * Opens the app in Chrome when it is installed. Samsung Internet (the default browser on

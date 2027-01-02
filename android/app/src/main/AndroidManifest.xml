@@ -178,8 +178,10 @@
 
         <service
             android:name=".DelegationService"
-            android:enabled="@bool/enableNotification"
-            android:exported="@bool/enableNotification">
+            android:enabled="true"
+            android:exported="true">
+            <!-- Always on (Bubblewrap ties it to notifications): Chrome asks this service for
+                 the app's location permission, and without it "Use my location" fails. -->
 
             
 

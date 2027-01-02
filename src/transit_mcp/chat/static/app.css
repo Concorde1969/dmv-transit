@@ -1494,3 +1494,46 @@ body.exploring .board-card { top: 140px; }
   .stay select { max-width: 118px; min-height: 36px; padding: 0 2px 0 8px; font-size: 14.5px; }
   .stop-field { gap: 6px; padding-left: 12px; }
 }
+
+/* ---------- phones: one bar across the top (logo, Stations in 3D, Menu) ---------- */
+/* The logo, exactly as supplied, starts the bar; the buttons sit flat inside it. The bar
+   ends 56px down (plus the status bar): menus and cards open under it, and the tall sheet
+   stops just below it (app.js: the tall stop). */
+.topbar-logo { display: none; }
+@media (max-width: 720px) {
+  .brand { display: none; }
+  .topbar { top: calc(4px + env(safe-area-inset-top, 0px));
+    left: calc(6px + env(safe-area-inset-left, 0px)); right: calc(6px + env(safe-area-inset-right, 0px));
+    height: 52px; padding: 4px; gap: 2px; background: var(--panel); border-radius: 16px;
+    box-shadow: var(--shadow-panel); }
+  .topbar-logo { display: block; height: 44px; width: auto; margin-right: auto; }
+  .topbar .ask-btn { min-height: 44px; background: transparent; box-shadow: none; border-radius: 12px; }
+  .topbar .ask-btn:hover, .topbar .ask-btn[aria-expanded="true"] { background: var(--panel-2); }
+  .topbar .menu-btn { position: relative; }
+  .topbar .menu-btn::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px;
+    width: 1px; background: var(--rule); }
+  .menu-list, .explore-card { top: calc(62px + env(safe-area-inset-top, 0px)); }
+  .explore-card.open, .st3d-card { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  body.exploring .st3d-card { top: calc(114px + env(safe-area-inset-top, 0px)); }
+  .panel.tall { height: calc(100dvh - 62px - env(safe-area-inset-top, 0px)); }
+  .panel.tall .sheet-handle { height: 30px; }
+}
+
+/* ---------- phones: the sheet slides between its heights ---------- */
+/* Always anchored to the bottom, so every change animates: taller, shorter, up above the
+   keyboard while typing (it rises by --kb, the keyboard's height: app.js), and down out of
+   sight when minimized, while the bar slides up in its place. */
+@media (max-width: 720px) {
+  .panel { transition: height .3s cubic-bezier(.2,.8,.2,1), bottom .3s cubic-bezier(.2,.8,.2,1),
+    transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+  body.fullscreen .panel, body.fullscreen .panel.tall { top: auto; bottom: var(--kb, 0px);
+    height: calc(var(--vvh, 100dvh) - 62px - env(safe-area-inset-top, 0px)); }
+  body.fullscreen .panel .sheet-handle { height: 30px; }
+  .panel.min { transform: translateY(calc(100% + 24px)); visibility: hidden;
+    transition: height .3s cubic-bezier(.2,.8,.2,1), transform .3s cubic-bezier(.2,.8,.2,1),
+      visibility 0s linear .3s; }
+  .peek:not([hidden]) { animation: peek-in .3s cubic-bezier(.2,.8,.2,1); }
+  .peek { cursor: pointer; }
+}
+@keyframes peek-in { from { transform: translateY(calc(100% + 16px)); opacity: 0; } }
+
