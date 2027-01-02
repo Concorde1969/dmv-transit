@@ -287,6 +287,7 @@ def test_plan_trip_output_has_no_stop_lists(net):
     """The assistant's summary (MCP plan_trip, the chatbot) stays the same size."""
     import json
     from zoneinfo import ZoneInfo
+
     from transit_mcp.planning.describe import brief_option
     _trip(net, "bus", "t1", "R1", "WK", [("A", "08:06:00"), ("B", "08:15:00"), ("C", "08:20:00")])
     opt = plan(net, END_DIRECT)["options"][0]
