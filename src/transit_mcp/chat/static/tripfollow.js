@@ -11,7 +11,7 @@
 // ride leaves, and a stop reached well before its time needs a second fix to agree.
 //
 // Once a ride has left, `boarding` says whether the rider made it: "boarded" (GPS moving
-// along it, or they said Yes), "missed" (clearly not on it), or "unsure" (app.js asks "Did
+// along it faster than walking, or they said Yes), "missed" (clearly not on it), or "unsure" (app.js asks "Did
 // you make the train?"). It never decides on a new trip; app.js waits for the rider.
 
 export const LIMITS = {
@@ -26,6 +26,7 @@ export const LIMITS = {
   AHEAD_S: 240,        // a fix can't put the rider at a stop due more than this far ahead
   EARLY_S: 90,         // a stop reached sooner than this before its time needs two fixes
   DEPART_SLACK_S: 60,  // before the ride leaves (less this), the rider is at its first stop
+  RIDING_MPS: 3,       // seen at the stop, then along the line faster than this: on board
   NEAR_S: 120,         // a ride without its stops: "get off soon" this long before the end
   NEAR_M: 600,         // ... or this close to where they get off
 };
@@ -59,6 +60,7 @@ export function createTracker(legs, destination) {
   let best = { leg: 0, stop: legs[0]?.mode === "ride" ? 0 : -1 };
   let lastFix = null, lastRaw = null, startedAt = null;
   const onBoard = new Set(), confirmed = new Set(), missed = new Set();   // by leg index
+  const seenAtStop = new Map();   // ride -> when the rider was last at its first stop
   // Each ride's departure as last seen, and when a live update moved it (an early bus has
   // only "left" from the moment the rider could know).
   const dep = new Map(), depMovedAt = new Map();
@@ -217,6 +219,15 @@ export function createTracker(legs, destination) {
           && now < stopsOf(legs[pos.leg])[pos.stop].time - LIMITS.EARLY_S;
         const agreed = !early || (lastRaw && rank(lastRaw) >= rank(pos));
         lastRaw = pos;
+        // On board before the second stop: seen at the first, then along the line faster
+        // than anyone walks.
+        const r = currentRide();
+        if (r >= 0) {
+          const first = stopsOf(legs[r])[0], away = metersBetween(fix, first), seen = seenAtStop.get(r);
+          if (away <= LIMITS.AT_STOP_M) seenAtStop.set(r, fix.t);
+          else if (seen != null && pos?.leg === r && fix.t >= first.time - LIMITS.DEPART_SLACK_S
+              && away / Math.max(1, fix.t - seen) >= LIMITS.RIDING_MPS) onBoard.add(r);
+        }
         if (pos && agreed) {
           if (legs[pos.leg].mode === "ride" && pos.stop >= 1) onBoard.add(pos.leg);
           if (rank(pos) > rank(best)) best = pos;

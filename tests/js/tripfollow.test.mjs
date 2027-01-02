@@ -308,3 +308,18 @@ test("a fix at a later walk's end before the ride could be there doesn't skip ah
   const tr2 = createTracker(l2, d2);
   assert.equal(tr2.update({ fix: fix(at(1600, 300), T0 - 60), now: T0 - 60 }).leg, 0);   // the transfer stop
 });
+
+test("seen at the stop, then down the line faster than walking: on board, no question", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 90), now: T0 - 90 });
+  const p = tr.update({ fix: fix(at(370), T0 + 20), now: T0 + 20 });   // 370 m in 110 s
+  assert.equal(p.boarding, "boarded");
+});
+
+test("seen at the stop, then down the line at walking pace: still asks", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  assert.equal(tr.update({ fix: fix(at(160), T0 + 110), now: T0 + 110 }).boarding, "unsure");   // 1.3 m/s
+});
