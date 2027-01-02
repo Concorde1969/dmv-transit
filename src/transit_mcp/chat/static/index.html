@@ -238,6 +238,20 @@
       <span>Done</span>
     </button>
   </div>
+  <button class="jn-follow" id="followMe" type="button" hidden>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/></svg>Follow me</button>
+  <p class="jn-live" id="journeyLive" hidden></p>
+  <div class="jn-ask" id="journeyAsk" role="group" aria-labelledby="journeyAskQ" hidden>
+    <p class="jn-ask-q" id="journeyAskQ"></p>
+    <div class="jn-ask-btns">
+      <button class="btn primary" id="journeyYes" type="button">Yes</button>
+      <button class="btn quiet" id="journeyNo" type="button">No</button>
+    </div>
+  </div>
+  <div class="jn-new" id="journeyNewBox" role="status" hidden>
+    <p id="journeyNewText"></p>
+    <button class="btn primary" id="journeyNew" type="button">Find a new trip</button>
+  </div>
   <div class="jn-body" id="journeyBody" aria-live="polite">
     <h2 class="jn-title" id="journeyTitle"></h2>
   </div>

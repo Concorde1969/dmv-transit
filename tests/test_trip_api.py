@@ -482,3 +482,8 @@ def test_trip_passes_the_time_through(client, monkeypatch):
     assert _trip(client, arrive_by=2_000_000_000).status_code == 200
     assert seen == {"depart_at": None, "arrive_by": 2_000_000_000}
     assert _trip(client, depart_at=1, arrive_by=2).status_code == 422
+
+
+def test_live_trip_mode_events_are_kept(client):
+    for event, detail in (("journey_boarded", {"answer": "no"}), ("journey_new_trip", {})):
+        assert client.post("/api/events", json={"event": event, "detail": detail}).json()["ok"]

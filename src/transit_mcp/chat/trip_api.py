@@ -625,7 +625,8 @@ EVENTS = {"page_view", "option_selected", "details_opened", "ask_about_trip",
           "explore_opened", "explore_stop", "explore_route", "explore_go", "explore_parking",
           "explore_event", "app_install_clicked", "app_installed", "panel_minimized",
           "panel_restored", "journey_started", "journey_step", "journey_done", "menu_opened",
-          "trip_cleared", "trip_refreshed", "modes_changed", "station_3d"}
+          "trip_cleared", "trip_refreshed", "modes_changed", "station_3d",
+          "journey_boarded", "journey_new_trip"}
 
 
 class EventBody(BaseModel):
