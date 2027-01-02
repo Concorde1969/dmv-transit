@@ -280,3 +280,31 @@ test("started mid-ride with no fix yet: no question until GPS has had a minute",
   tr2.update({ fix: null, now: T0 + 130 });
   assert.equal(tr2.update({ fix: null, now: T0 + 190 }).boarding, "unsure");      // underground
 });
+
+test("getting off right by where you're going still says get off here first", () => {
+  const { legs } = oneRide();
+  const tr = createTracker(legs, at(3200, 30));                       // 30 m from the last stop
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  assert.equal(tr.update({ fix: fix(at(3200), T0 + 480), now: T0 + 480 }).phase, "alighting");
+  assert.equal(tr.update({ fix: fix(at(3200, 25), T0 + 500), now: T0 + 500 }).phase, "arrived");
+});
+
+test("a transfer across the street still says get off here first", () => {
+  const { legs, destination } = closeTransfer();
+  legs[2].to = { name: "B0", ...at(1600, 30) }; legs[3].calls[0] = { ...legs[3].calls[0], ...at(1600, 30) };
+  const tr = createTracker(legs, destination);
+  tr.update({ fix: fix(at(0), T0 - 10), now: T0 - 10 });
+  tr.update({ fix: fix(at(800), T0 + 120), now: T0 + 120 });
+  assert.equal(tr.update({ fix: fix(at(1600), T0 + 240), now: T0 + 240 }).phase, "alighting");
+  assert.equal(tr.update({ fix: fix(at(1600, 5), T0 + 250), now: T0 + 250 }).leg, 3);
+});
+
+test("a fix at a later walk's end before the ride could be there doesn't skip ahead", () => {
+  const { legs, destination } = oneRide();
+  const tr = createTracker(legs, destination);
+  const p = tr.update({ fix: fix(destination, T0 - 120), now: T0 - 120 });   // the bus hasn't left
+  assert.equal(p.leg, 0); assert.equal(p.phase, "walking");
+  const { legs: l2, destination: d2 } = transfer();
+  const tr2 = createTracker(l2, d2);
+  assert.equal(tr2.update({ fix: fix(at(1600, 300), T0 - 60), now: T0 - 60 }).leg, 0);   // the transfer stop
+});

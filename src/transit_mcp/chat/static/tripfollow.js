@@ -98,7 +98,11 @@ export function createTracker(legs, destination) {
     for (let i = best.leg; i < legs.length; i++) {
       const leg = legs[i];
       if (leg.mode !== "ride") {
-        if (metersBetween(f, legEnd(i)) <= LIMITS.ARRIVE_M) {
+        // A walk after a ride: only once that ride could have got there.
+        const before = legs.slice(0, i).reverse().find((l) => l.mode === "ride");
+        const reachable = i === best.leg || !before
+          || stopsOf(before)[stopsOf(before).length - 1].time <= now + LIMITS.AHEAD_S;
+        if (reachable && metersBetween(f, legEnd(i)) <= LIMITS.ARRIVE_M) {
           if (i === legs.length - 1) return { leg: i, stop: -1, arrived: true };
           return { leg: i + 1, stop: legs[i + 1].mode === "ride" ? 0 : -1 };
         }
@@ -107,9 +111,10 @@ export function createTracker(legs, destination) {
       }
       const stops = stopsOf(leg), from = i === best.leg ? Math.max(0, best.stop) : 0;
       const k = snap(f, stops, from, now);
-      // Off and already at the next stop (across the street): on to the walk after it.
-      if (k === stops.length - 1 && legs[i + 1] && legs[i + 1].mode !== "ride"
-          && metersBetween(f, legEnd(i + 1)) <= LIMITS.ARRIVE_M) continue;
+      // Off, and already at the next stop (across the street) or the destination: on to the
+      // walk after it. Only once "Get off here" has shown for this stop.
+      if (k === stops.length - 1 && best.leg === i && best.stop === k && legs[i + 1]
+          && legs[i + 1].mode !== "ride" && metersBetween(f, legEnd(i + 1)) <= LIMITS.ARRIVE_M) continue;
       // A later ride only counts once it's under way: its first stop is reached by the walk.
       if (k != null && (i === best.leg || k > 0)) return { leg: i, stop: k };
       // Off at the last stop and away from it: on the walk after it.
