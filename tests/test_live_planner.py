@@ -260,3 +260,34 @@ def test_no_transfer_between_stops_over_300_m_apart(net):
     _trip(net, "bus", "t1", "R1", "WK", [("A", "08:05:00"), ("B", "08:15:00")])
     _trip(net, "rail", "t2", "R2", "WK", [("X", "08:22:00"), ("Y", "08:35:00")])
     assert plan(net, END_TRANSFER)["options"] == []          # B to X is now ~0.45 km
+
+
+# -- stops along each ride, for live trip mode -----------------------------------------------
+
+def test_ride_lists_its_stops_with_times(net):
+    _trip(net, "bus", "t1", "R1", "WK", [("A", "08:06:00"), ("B", "08:15:00"), ("C", "08:20:00")])
+    ride = plan(net, END_DIRECT)["options"][0]["legs"][1]
+    assert [c["name"] for c in ride["calls"]] == ["Stop A", "Stop B", "Stop C"]
+    assert ride["calls"][0]["time"] == ride["board"]["expected"]
+    assert ride["calls"][-1]["time"] == ride["alight"]["expected"]
+    assert ride["calls"][1]["time"] - ride["calls"][0]["time"] == 9 * 60
+    assert all(isinstance(c["lat"], float) and isinstance(c["lon"], float) for c in ride["calls"])
+
+
+def test_ride_stops_move_with_the_live_delay(net):
+    _trip(net, "bus", "t1", "R1", "WK", [("A", "08:06:00"), ("B", "08:15:00"), ("C", "08:20:00")])
+    rt = FakeRealtime({("bus", "A"): {"t1": {"dep_s": 8 * 3600 + 9 * 60, "delay": 180,
+                                              "live": True, "cancelled": False}}})
+    ride = plan(net, END_DIRECT, realtime=rt, agencies=AGENCIES)["options"][0]["legs"][1]
+    assert ride["calls"][1]["time"] - ride["calls"][0]["time"] == 9 * 60   # shifted together
+    assert ride["calls"][0]["time"] == ride["board"]["expected"]
+
+
+def test_plan_trip_output_has_no_stop_lists(net):
+    """The assistant's summary (MCP plan_trip, the chatbot) stays the same size."""
+    import json
+    from zoneinfo import ZoneInfo
+    from transit_mcp.planning.describe import brief_option
+    _trip(net, "bus", "t1", "R1", "WK", [("A", "08:06:00"), ("B", "08:15:00"), ("C", "08:20:00")])
+    opt = plan(net, END_DIRECT)["options"][0]
+    assert "calls" not in json.dumps(brief_option(opt, ZoneInfo("America/New_York")))

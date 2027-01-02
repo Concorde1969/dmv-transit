@@ -1473,11 +1473,27 @@ class LivePlanner:
                                                                     ride.alight_stop)),
                        "scheduled": self._epoch(ride.arr), "expected": self._epoch(ride.arr_eff)},
             "stops": max(0, len(calls) - 1),
+            "calls": self._ride_calls(ride, calls, stops),
             "live": ride.live,
             "delay_s": ride.delay if ride.live else None,
             "fare": agency.get("base_fare") if fare is None else fare,
             "geometry": shaped or path,
         }
+
+    def _ride_calls(self, ride: Ride, calls: list[Call], stops: list[dict]) -> list[dict]:
+        """Every stop of the ride with its time, boarding to getting off, for live trip mode
+        (the app follows the rider along them, by GPS or by these times underground). The
+        ends carry the ride's own expected times; the stops between are scheduled, moved by
+        the same live delay as the boarding time."""
+        shift = ride.dep_eff - ride.dep
+        out = []
+        for i, (c, st) in enumerate(zip(calls, stops)):
+            if st.get("lat") is None or st.get("lon") is None:
+                continue
+            t = ride.dep_eff if i == 0 else ride.arr_eff if i == len(calls) - 1 else c.arr + shift
+            out.append({"name": st.get("parent_name") or st.get("name"),
+                        "lat": st["lat"], "lon": st["lon"], "time": self._epoch(t)})
+        return out
 
     def _shape_slice(self, ride: Ride, stops: list[dict]) -> list[list[float]] | None:
         if not ride.shape_id or not stops or stops[0]["lat"] is None:
