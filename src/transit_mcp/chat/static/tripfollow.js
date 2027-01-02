@@ -5,6 +5,10 @@
 // GPS leads while there's a trusted fix. With none for NO_FIX_S (tunnels, underground
 // stations), progress goes by the ride's stop times (`calls`, from the planner, moved by
 // live delays in app.js). Progress never moves backward, except by the rider's own Back.
+//
+// Once a ride has left, `boarding` says whether the rider made it: "boarded" (GPS moving
+// along it, or they said Yes), "missed" (clearly not on it), or "unsure" (app.js asks "Did
+// you make the train?"). It never decides on a new trip; app.js waits for the rider.
 
 export const LIMITS = {
   ACCURACY_M: 75,      // a fix counts if it's this accurate or better
@@ -45,6 +49,7 @@ const rank = (p) => p.leg * 10000 + (p.arrived ? 9999 : p.stop + 1);
 export function createTracker(legs, destination) {
   let best = { leg: 0, stop: legs[0]?.mode === "ride" ? 0 : -1 };
   let lastFix = null, startedAt = null;
+  const onBoard = new Set(), confirmed = new Set(), missed = new Set();   // by leg index
 
   const legEnd = (i) => {
     const leg = legs[i];
@@ -109,9 +114,29 @@ export function createTracker(legs, destination) {
     return pos;
   }
 
+  // Made it, missed it, or unsure, for the ride the rider is on or walking to, once it's left.
+  function boardingOf(now) {
+    const r = legs[best.leg].mode === "ride" ? best.leg
+      : best.arrived ? -1 : legs.findIndex((l, i) => i > best.leg && l.mode === "ride");
+    if (r < 0) return null;
+    const stops = stopsOf(legs[r]);
+    if (now < stops[0].time) return null;
+    if (onBoard.has(r) || confirmed.has(r)) return "boarded";
+    const fresh = lastFix && now - lastFix.t < LIMITS.FIX_AGE_S;
+    if (fresh) {
+      const fromStop = metersBetween(lastFix, stops[0]);
+      let offLine = Infinity;
+      for (let j = 0; j + 1 < stops.length; j++) offLine = Math.min(offLine, toSegment(lastFix, stops[j], stops[j + 1]));
+      if (fromStop > LIMITS.MISSED_FAR_M && offLine > LIMITS.SNAP_M) missed.add(r);
+      if (fromStop <= LIMITS.SNAP_M && now - stops[0].time >= LIMITS.MISSED_STAY_S
+          && stops[1].time <= now) missed.add(r);
+    }
+    return missed.has(r) ? "missed" : "unsure";
+  }
+
   function progress(now, source) {
     const leg = legs[best.leg], p = { leg: best.leg, stopIndex: -1, stopsLeft: null, nextStop: null,
-      metersLeft: null, secondsLeft: null, source, boarding: null };
+      metersLeft: null, secondsLeft: null, source, boarding: boardingOf(now) };
     if (leg.mode !== "ride") {
       p.phase = best.arrived ? "arrived" : "walking";
       if (lastFix && !best.arrived) p.metersLeft = Math.round(metersBetween(lastFix, legEnd(best.leg)));
@@ -135,6 +160,7 @@ export function createTracker(legs, destination) {
       if (fix && fix.accuracy <= LIMITS.ACCURACY_M && now - fix.t < LIMITS.FIX_AGE_S) {
         lastFix = fix;
         const pos = gpsPosition(fix);
+        if (pos && legs[pos.leg].mode === "ride" && pos.stop >= 1) onBoard.add(pos.leg);
         if (pos && rank(pos) > rank(best)) best = pos;
       }
       const since = now - (lastFix ? lastFix.t : startedAt);
@@ -144,6 +170,10 @@ export function createTracker(legs, destination) {
         if (pos && rank(pos) > rank(best)) best = pos;
       }
       return progress(now, source);
+    },
+    // The rider said Yes, they made it: carry on by time until GPS agrees.
+    confirmBoarded(legIndex) {
+      confirmed.add(legIndex); missed.delete(legIndex);
     },
     // The rider's own Back: start this leg again (the tracker moves on once they're past it).
     reset(legIndex) {
